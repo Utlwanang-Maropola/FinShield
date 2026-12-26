@@ -286,3 +286,41 @@ public class FraudAlertRepositoryTests
         }
     }
 }
+
+
+public class TransactionRepositoryGetAllTests
+{
+    [Fact]
+    public async Task GetAllAsync_FiltersByMonthAndYear_AndIncludesUser()
+    {
+        var (connection, db) = await RepositoryTestDatabase.CreateAsync();
+        using (connection)
+        using (db)
+        {
+            db.Transactions.AddRange(
+                RepositoryTestDatabase.Transaction(1, 100m, new DateTime(2026, 12, 10)),
+                RepositoryTestDatabase.Transaction(2, 200m, new DateTime(2026, 11, 10)),
+                RepositoryTestDatabase.Transaction(1, 300m, new DateTime(2025, 12, 10)),
+                RepositoryTestDatabase.Transaction(2, 400m, new DateTime(2026, 12, 20)));
+            await db.SaveChangesAsync();
+
+            var repository = new TransactionRepository(db);
+
+            var all = (await repository.GetAllAsync()).ToList();
+            Assert.Equal(4, all.Count);
+            Assert.All(all, transaction => Assert.NotNull(transaction.User));
+            Assert.Equal(new[] { 400m, 100m, 200m, 300m }, all.Select(t => t.Amount));
+
+            var december = (await repository.GetAllAsync(month: 12)).ToList();
+            Assert.Equal(3, december.Count);
+
+            var year2026 = (await repository.GetAllAsync(year: 2026)).ToList();
+            Assert.Equal(3, year2026.Count);
+
+            var december2026 = (await repository.GetAllAsync(month: 12, year: 2026)).ToList();
+            Assert.Equal(new[] { 400m, 100m }, december2026.Select(t => t.Amount));
+            Assert.All(december2026, transaction => Assert.Equal(2026, transaction.Date.Year));
+            Assert.All(december2026, transaction => Assert.Equal(12, transaction.Date.Month));
+        }
+    }
+}
