@@ -103,17 +103,17 @@ public class InsightsServiceTests
     }
 
     [Theory]
-    [InlineData(800, InsightSeverity.Info)]
-    [InlineData(700, InsightSeverity.Warning)]
-    [InlineData(500, InsightSeverity.Critical)]
+    [InlineData(20, InsightSeverity.Info)]
+    [InlineData(15, InsightSeverity.Warning)]
+    [InlineData(5, InsightSeverity.Critical)]
     public async Task GenerateInsightsAsync_AssignsSavingsSeverityForDifferentSavingsRates(
-        decimal income, InsightSeverity expectedSeverity)
+        decimal savingsRate, InsightSeverity expectedSeverity)
     {
         var transactions = new FakeTransactionRepository(
             (12, 2026,
             [
                 Income(1, 1000m),
-                Expense(1, "Living", 1000m - income)
+                Expense(1, "Living", 1000m - (1000m * savingsRate / 100m))
             ]));
         var service = new InsightsService(transactions, new FakeBudgetRepository());
 
