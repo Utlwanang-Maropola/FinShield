@@ -89,3 +89,5 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+// Exposes the minimal API entry point to WebApplicationFactory integration tests.
+public partial class Program { }
