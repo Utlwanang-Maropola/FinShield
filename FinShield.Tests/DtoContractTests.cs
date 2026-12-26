@@ -13,9 +13,8 @@ public class DtoContractTests
     public void BudgetRequest_ExposesValuesAndValidatesValidInput()
     {
         var request = new BudgetRequest("Groceries", 2500m, 12, 2026);
-        var validationResults = new List<ValidationResult>();
-        var valid = Validator.TryValidateObject(
-            request, new ValidationContext(request), validationResults, validateAllProperties: true);
+        var validationResults = ValidateConstructorParameters(request);
+        var valid = validationResults.Count == 0;
 
         Assert.True(valid);
         Assert.Empty(validationResults);
@@ -33,13 +32,31 @@ public class DtoContractTests
     public void BudgetRequest_RejectsInvalidValues(string category, decimal limit, int month, int year)
     {
         var request = new BudgetRequest(category, limit, month, year);
-        var validationResults = new List<ValidationResult>();
+        var validationResults = ValidateConstructorParameters(request);
 
-        var valid = Validator.TryValidateObject(
-            request, new ValidationContext(request), validationResults, validateAllProperties: true);
+        var valid = validationResults.Count == 0;
 
         Assert.False(valid);
         Assert.NotEmpty(validationResults);
+    }
+
+
+    private static List<ValidationResult> ValidateConstructorParameters(BudgetRequest request)
+    {
+        var results = new List<ValidationResult>();
+        var constructor = typeof(BudgetRequest).GetConstructors().Single();
+        foreach (var parameter in constructor.GetParameters())
+        {
+            var property = typeof(BudgetRequest).GetProperty(parameter.Name!,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.IgnoreCase)!;
+            var value = property.GetValue(request);
+            var attributes = parameter.GetCustomAttributes(typeof(ValidationAttribute), inherit: true)
+                .Cast<ValidationAttribute>();
+            Validator.TryValidateValue(value,
+                new ValidationContext(request) { MemberName = parameter.Name },
+                results, attributes);
+        }
+        return results;
     }
 
     [Fact]
