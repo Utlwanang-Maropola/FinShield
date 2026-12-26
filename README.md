@@ -6,7 +6,7 @@ A full-stack fintech web application for transaction analytics, anomaly/fraud de
 
 ## Overview
 
-FinShield simulates a lightweight banking analytics platform where users can manage transactions, receive intelligent spending insights, and get alerted to suspicious financial activity — all backed by a clean, layered API.
+FinShield simulates a lightweight banking analytics platform where users can manage transactions, receive intelligent spending insights, and get alerted to suspicious financial activity — all backed by a layered API.
 
 ---
 
@@ -17,10 +17,12 @@ FinShield simulates a lightweight banking analytics platform where users can man
 | Frontend | Angular 19, TypeScript, Angular Material |
 | Backend | ASP.NET Core 10 Web API, C# |
 | ORM | Entity Framework Core 10 |
-| Database | SQL Server (LocalDB for dev) |
-| Auth | JWT Bearer Tokens, Role-based (User / Admin) |
-| Architecture | Clean Architecture (Core / Infrastructure / API) |
+| Database | SQL Server |
+| Auth | JWT Bearer Tokens, role-based access (User / Admin) |
+| Architecture | Core / Infrastructure / API |
 | Detection | Rule-based anomaly engine + Z-score outlier detection |
+| Testing | xUnit, .NET test SDK |
+| CI | GitHub Actions |
 
 ---
 
@@ -30,8 +32,8 @@ FinShield simulates a lightweight banking analytics platform where users can man
 - **Authentication** — Register/login with JWT auth; roles: `User`, `Admin`
 - **Transaction Management** — Add, edit, delete transactions; CSV bulk import
 - **Spending Analytics Dashboard** — Monthly trends, category breakdown, savings rate
-- **Fraud & Anomaly Alerts** — Real-time suspicious transaction flagging
-- **AI Financial Insights** — Rule-based natural language spending analysis
+- **Fraud & Anomaly Alerts** — Suspicious transaction flagging
+- **Financial Insights** — Rule-based spending analysis
 
 ### Admin Features
 - View system-wide stats (total users, transactions, flagged alerts)
@@ -42,30 +44,36 @@ FinShield simulates a lightweight banking analytics platform where users can man
 
 ## Anomaly Detection Engine
 
-The `FraudDetectionService` scores every transaction across 5 independent rules:
+The `FraudDetectionService` scores expense transactions across five rules:
 
 | Rule | Trigger |
 |---|---|
-| Large Transaction | Amount > 3× user's 30-day average |
-| Spending Spike | Same category spending up >200% vs prior month |
-| Velocity Check | 5+ transactions within 10 minutes |
-| Unusual Hour | Transaction between 01:00–04:00 |
-| Z-Score Outlier | Amount > 2.5 standard deviations from user mean |
+| Large Transaction | Amount exceeds 3× the user's 30-day average |
+| Spending Spike | Same-category spending is more than 200% of the previous month's spend |
+| Velocity Check | At least 5 prior transactions within 10 minutes |
+| Unusual Hour | Transaction between 01:00 and 04:00 local time |
+| Z-Score Outlier | Amount exceeds 2.5 standard deviations above the user's historical mean |
 
-Each rule contributes to a composite `RiskScore` (0–100). Score ≥ 40 = `FraudAlert` created automatically.
+Each rule contributes to a composite risk score (0–100). A score of 40 or higher is considered suspicious.
 
 ---
 
-## AI Insights Engine
+## Automated Testing
 
-The `InsightsService` generates natural-language financial summaries per user per month:
+The backend test project is `FinShield.Tests` and uses **xUnit**. Current unit tests cover:
+- Income transactions bypass fraud analysis and do not query transaction history.
+- Expenses with no historical baseline return a zero risk score.
+- Large statistical outliers trigger the large-transaction and Z-score rules and cross the suspicious threshold.
 
-- Category spend change vs prior month (percentage increase/decrease)
-- Budget overspend warnings
-- Savings rate commentary
-- Top spending category callout
+Run the test suite locally:
 
-All rule-based — no external API dependency. Designed for easy upgrade to OpenAI later.
+```bash
+dotnet test FinShield.slnx --configuration Release
+```
+
+## Continuous Integration
+
+The GitHub Actions workflow at `.github/workflows/ci.yml` runs on pushes and pull requests targeting `main`. It restores dependencies, builds the .NET 10 solution in Release mode, and runs the automated tests.
 
 ---
 
@@ -73,30 +81,15 @@ All rule-based — no external API dependency. Designed for easy upgrade to Open
 
 ```
 FinShield/
-├── backend/
-│   ├── FinShield.API/
-│   │   ├── Controllers/        # Auth, Transactions, Fraud, Insights, Dashboard, Admin
-│   │   ├── DTOs/               # Request/Response records
-│   │   ├── Middleware/         # Global exception handler
-│   │   └── Program.cs          # DI, JWT, CORS, OpenAPI config
-│   ├── FinShield.Core/
-│   │   ├── Entities/           # AppUser, Transaction, FraudAlert, Budget, Insight
-│   │   ├── Interfaces/         # Repository and service contracts
-│   │   └── Services/           # FraudDetectionService, InsightsService, DashboardService
-│   └── FinShield.Infrastructure/
-│       ├── Data/               # FinShieldDbContext (EF Core)
-│       └── Repositories/       # EF Core repository implementations
-└── FinShield.Client/           # Angular 19 frontend
-    └── src/app/
-        ├── core/               # Auth service, JWT interceptor, guards, models
-        ├── features/
-        │   ├── auth/           # Login, Register
-        │   ├── dashboard/      # Analytics dashboard
-        │   ├── transactions/   # Transaction CRUD + CSV import
-        │   ├── fraud/          # Fraud alerts view
-        │   ├── insights/       # AI insights feed
-        │   └── admin/          # Admin panel
-        └── shared/             # Reusable components
+├── .github/workflows/ci.yml
+├── FinShield.API/
+├── FinShield.Core/
+├── FinShield.Infrastructure/
+├── FinShield.Tests/
+│   └── FraudDetectionServiceTests.cs
+├── FinShield.Client/
+├── FinShield.slnx
+└── README.md
 ```
 
 ---
@@ -107,35 +100,33 @@ FinShield/
 - .NET 10 SDK
 - Node.js 20+
 - Angular CLI: `npm install -g @angular/cli`
-- SQL Server LocalDB (ships with Visual Studio)
+- SQL Server
 
 ### Backend Configuration
 
 The API reads its database connection string and JWT settings from configuration. Do not commit signing keys or production connection strings.
 
-Set the following environment variables before running the API:
+Set these environment variables before running the API:
 
-- `ConnectionStrings__DefaultConnection` — your SQL Server connection string.
-- `Jwt__Key` — a securely generated signing key of at least 32 characters.
+- `ConnectionStrings__DefaultConnection` — SQL Server connection string.
+- `Jwt__Key` — securely generated signing key of at least 32 characters.
 - `Jwt__Issuer` — `finshield-api`.
 - `Jwt__Audience` — `finshield-client`.
 
-For local development, use .NET User Secrets or environment variables rather than placing secrets in tracked JSON files.
+For local development, use .NET User Secrets or environment variables rather than tracked JSON files.
 
 ### Backend Setup
 
 ```bash
-# 1. Open FinShield.sln in Visual Studio
+dotnet restore FinShield.slnx
+dotnet build FinShield.slnx
+dotnet test FinShield.slnx
 
-# 2. Run EF Core migrations in Package Manager Console
-Add-Migration InitialCreate -Project FinShield.Infrastructure -StartupProject FinShield.API
-Update-Database -Project FinShield.Infrastructure -StartupProject FinShield.API
-
-# 3. Run the API (F5 in Visual Studio)
-# API → https://localhost:7207
-# OpenAPI docs → https://localhost:7207/openapi/v1.json
-# Scalar UI → https://localhost:7207/scalar/v1
+# Run the API
+dotnet run --project FinShield.API/FinShield.API.csproj
 ```
+
+Apply the existing EF Core migrations to your configured SQL Server database before using database-backed endpoints.
 
 ### Frontend Setup
 
@@ -161,7 +152,7 @@ ng serve --proxy-config proxy.conf.json
 | PATCH | `/api/fraud/{id}/resolve` | Resolve an alert |
 | GET | `/api/insights` | Get saved insights |
 | POST | `/api/insights/generate` | Regenerate insights |
-| GET | `/api/dashboard/summary` | Full dashboard analytics |
+| GET | `/api/dashboard/summary` | Dashboard analytics |
 | GET | `/api/admin/summary` | Admin system stats |
 | GET | `/api/admin/users` | All users (Admin only) |
 | GET | `/api/admin/alerts` | All fraud alerts (Admin only) |
@@ -170,7 +161,7 @@ ng serve --proxy-config proxy.conf.json
 
 ## CSV Import Format
 
-```
+```csv
 Date,Amount,Type,Category,Description,MerchantName
 2026-05-01,25000,Income,Salary,May salary,
 2026-05-03,1500,Expense,Food & Groceries,Groceries,Woolworths
@@ -179,18 +170,6 @@ Date,Amount,Type,Category,Description,MerchantName
 
 ---
 
-## Creating an Admin Account
-
-After registering, run this SQL against `FinShieldDb`:
-
-```sql
-UPDATE Users SET Role = 'Admin' WHERE Email = 'your@email.com'
-```
-
-Log out and back in — the Admin panel will appear in the sidebar.
-
----
-
 ## Author
 
-Built as a personal project to demonstrate full-stack .NET + Angular development with clean architecture, domain-driven design, and financial analytics.
+Built as a personal project to demonstrate full-stack .NET and Angular development, layered architecture, automated testing, and CI.
