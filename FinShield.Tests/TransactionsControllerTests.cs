@@ -114,6 +114,102 @@ public class TransactionsControllerTests
         Assert.Equal(42, repository.LastRequestedUserId);
     }
 
+
+    [Fact]
+    public async Task ImportCsv_WhenFileIsNullOrEmpty_ReturnsBadRequest()
+    {
+        var controller = CreateController();
+
+        var nullResponse = await controller.ImportCsv(null!);
+        var emptyResponse = await controller.ImportCsv(CreateCsvFile(string.Empty));
+
+        Assert.IsType<BadRequestObjectResult>(nullResponse.Result);
+        Assert.IsType<BadRequestObjectResult>(emptyResponse.Result);
+    }
+
+    [Fact]
+    public async Task ImportCsv_ImportsValidRowsAndReportsInvalidRows()
+    {
+        var repository = new FakeTransactionRepository();
+        var fraudDetection = new FakeFraudDetectionService();
+        var controller = CreateController(repository, fraudDetection: fraudDetection);
+        var csv = """
+            Date,Amount,Type,Category,Description,MerchantName
+            2026-12-01,250.50,Expense,Food,Lunch,Cafe
+            invalid-date,100,Expense,Food,Invalid date
+            2026-12-03,-10,Expense,Food,Invalid amount
+            2026-12-04,50,Transfer,Other,Invalid type
+            too,few,columns
+            """;
+
+        var response = await controller.ImportCsv(CreateCsvFile(csv));
+
+        var result = Assert.IsType<OkObjectResult>(response.Result);
+        var body = Assert.IsType<CsvImportResult>(result.Value);
+        Assert.Equal(1, body.Imported);
+        Assert.Equal(4, body.Skipped);
+        Assert.Equal(4, body.Errors.Count());
+        Assert.Equal(1, repository.AddCallCount);
+        Assert.Equal(1, fraudDetection.CallCount);
+        Assert.Equal(42, repository.AddedTransaction!.UserId);
+        Assert.Equal(250.50m, repository.AddedTransaction.Amount);
+        Assert.Equal("Food", repository.AddedTransaction.Category);
+        Assert.Equal("Lunch", repository.AddedTransaction.Description);
+        Assert.Equal("Cafe", repository.AddedTransaction.MerchantName);
+    }
+
+    [Fact]
+    public async Task ImportCsv_WhenOptionalColumnsAreMissing_UsesEmptyDescriptionAndNullMerchant()
+    {
+        var repository = new FakeTransactionRepository();
+        var controller = CreateController(repository);
+        var csv = """
+            Date,Amount,Type,Category
+            2026-12-05,75,Income,Salary
+            """;
+
+        var response = await controller.ImportCsv(CreateCsvFile(csv));
+
+        var body = Assert.IsType<CsvImportResult>(Assert.IsType<OkObjectResult>(response.Result).Value);
+        Assert.Equal(1, body.Imported);
+        Assert.Equal(string.Empty, repository.AddedTransaction!.Description);
+        Assert.Null(repository.AddedTransaction.MerchantName);
+    }
+
+    [Fact]
+    public async Task ImportCsv_WhenFraudDetectionFlagsTransaction_UpdatesItAndCreatesAlert()
+    {
+        var repository = new FakeTransactionRepository();
+        var alerts = new FakeFraudAlertRepository();
+        var fraudDetection = new FakeFraudDetectionService
+        {
+            Result = new FraudCheckResult(true, 92, ["Velocity: multiple transactions"])
+        };
+        var controller = CreateController(repository, alerts, fraudDetection);
+        var csv = """
+            Date,Amount,Type,Category
+            2026-12-06,500,Expense,Shopping
+            """;
+
+        var response = await controller.ImportCsv(CreateCsvFile(csv));
+
+        var body = Assert.IsType<CsvImportResult>(Assert.IsType<OkObjectResult>(response.Result).Value);
+        Assert.Equal(1, body.Imported);
+        Assert.True(repository.UpdateCalled);
+        Assert.True(repository.UpdatedTransaction!.IsFlagged);
+        Assert.Equal(92, repository.UpdatedTransaction.RiskScore);
+        Assert.Equal("Velocity", alerts.AddedAlert!.AlertType);
+        Assert.Equal(42, alerts.AddedAlert.UserId);
+        Assert.Equal(repository.UpdatedTransaction.Id, alerts.AddedAlert.TransactionId);
+    }
+
+    private static IFormFile CreateCsvFile(string content)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(content);
+        var stream = new MemoryStream(bytes);
+        return new FormFile(stream, 0, stream.Length, "file", "transactions.csv");
+    }
+
     private static TransactionsController CreateController(
         FakeTransactionRepository? repository = null,
         FakeFraudAlertRepository? alerts = null,
@@ -145,6 +241,7 @@ public class TransactionsControllerTests
         public Transaction? AddedTransaction { get; private set; }
         public Transaction? UpdatedTransaction { get; private set; }
         public bool AddCalled { get; private set; }
+        public int AddCallCount { get; private set; }
         public bool UpdateCalled { get; private set; }
         public bool ThrowOnDelete { get; set; }
         public int LastRequestedUserId { get; private set; }
@@ -171,6 +268,7 @@ public class TransactionsControllerTests
         public Task<Transaction> AddAsync(Transaction transaction)
         {
             AddCalled = true;
+            AddCallCount++;
             transaction.Id = 123;
             AddedTransaction = transaction;
             return Task.FromResult(transaction);
