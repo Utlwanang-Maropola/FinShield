@@ -74,12 +74,25 @@ public class InsightsControllerCoverageTests
     [Fact]
     public async Task Get_UsesAuthenticatedUserAndRequestedPeriod()
     {
-        var repository = new ControllerInsightRepository();
+        var repository = new ControllerInsightRepository
+        {
+            Insights =
+            [
+                new Insight { Id = 8, Type = InsightType.SpendingIncrease, Title = "Increase", Message = "Spending rose", Category = "Food", ChangePercent = 25, Severity = InsightSeverity.Warning, GeneratedAt = new DateTime(2026, 3, 2) }
+            ]
+        };
         var controller = CreateController(new ControllerInsightsService(), repository);
 
         var response = await controller.Get(3, 2026);
 
-        Assert.IsType<OkObjectResult>(response.Result);
+        var result = Assert.IsType<OkObjectResult>(response.Result);
+        var mapped = Assert.Single(Assert.IsAssignableFrom<IEnumerable<InsightResponse>>(result.Value));
+        Assert.Equal(8, mapped.Id);
+        Assert.Equal("SpendingIncrease", mapped.Type);
+        Assert.Equal("Increase", mapped.Title);
+        Assert.Equal("Food", mapped.Category);
+        Assert.Equal(25d, mapped.ChangePercent);
+        Assert.Equal("Warning", mapped.Severity);
         Assert.Equal(42, repository.UserId);
         Assert.Equal(3, repository.Month);
         Assert.Equal(2026, repository.Year);
@@ -113,7 +126,10 @@ public class InsightsControllerCoverageTests
 
         var response = await controller.Generate(12, 2026);
 
-        Assert.IsType<OkObjectResult>(response.Result);
+        var result = Assert.IsType<OkObjectResult>(response.Result);
+        var mapped = Assert.Single(Assert.IsAssignableFrom<IEnumerable<InsightResponse>>(result.Value));
+        Assert.Equal("TopCategory", mapped.Type);
+        Assert.Equal("Info", mapped.Severity);
         Assert.Equal((42, 12, 2026), repository.DeletedPeriod);
         Assert.Equal((42, 12, 2026), service.RequestedPeriod);
         var saved = Assert.Single(repository.Saved);
@@ -167,10 +183,11 @@ public class InsightsControllerCoverageTests
         public int Year { get; private set; }
         public (int UserId, int Month, int Year) DeletedPeriod { get; private set; }
         public List<Insight> Saved { get; private set; } = [];
+        public List<Insight> Insights { get; init; } = [];
         public Task<IEnumerable<Insight>> GetByUserIdAsync(int userId, int month, int year)
         {
             UserId = userId; Month = month; Year = year;
-            return Task.FromResult<IEnumerable<Insight>>([]);
+            return Task.FromResult<IEnumerable<Insight>>(Insights);
         }
         public Task DeleteByUserMonthAsync(int userId, int month, int year)
         {
