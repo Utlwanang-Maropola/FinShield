@@ -60,6 +60,62 @@ public class FraudDetectionServiceTests
         Assert.Contains(result.TriggeredRules, rule => rule.StartsWith("ZScoreOutlier:"));
     }
 
+    [Fact]
+    public async Task AnalyzeTransactionAsync_FiveRecentExpenses_TriggersHighVelocityRule()
+    {
+        var transactionDate = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        var history = Enumerable.Range(1, 5)
+            .Select(minutes => CreateHistoricalExpense(
+                10m, transactionDate.AddMinutes(-minutes)))
+            .ToArray();
+        var repository = new InMemoryTransactionRepository(history);
+        var service = new FraudDetectionService(repository);
+
+        var result = await service.AnalyzeTransactionAsync(
+            CreateTransaction(TransactionType.Expense, 10m, transactionDate));
+
+        Assert.Equal(20, result.RiskScore);
+        Assert.Contains(result.TriggeredRules, rule => rule.StartsWith("HighVelocity:"));
+        Assert.False(result.IsSuspicious);
+    }
+
+    [Fact]
+    public async Task AnalyzeTransactionAsync_CurrentMonthSpendIncludingNewTransaction_TriggersSpendingSpike()
+    {
+        var transactionDate = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        var history = new[]
+        {
+            CreateHistoricalExpense(100m, new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc)),
+            CreateHistoricalExpense(200m, new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc))
+        };
+        var repository = new InMemoryTransactionRepository(history);
+        var service = new FraudDetectionService(repository);
+
+        var result = await service.AnalyzeTransactionAsync(
+            CreateTransaction(TransactionType.Expense, 50m, transactionDate));
+
+        Assert.Equal(25, result.RiskScore);
+        Assert.Contains(result.TriggeredRules, rule => rule.StartsWith("SpendingSpike:"));
+        Assert.False(result.IsSuspicious);
+    }
+
+    [Fact]
+    public async Task AnalyzeTransactionAsync_IdenticalHistoricalAmounts_DoesNotDivideByZero()
+    {
+        var transactionDate = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        var history = Enumerable.Range(1, 4)
+            .Select(days => CreateHistoricalExpense(
+                20m, transactionDate.AddDays(-days)))
+            .ToArray();
+        var repository = new InMemoryTransactionRepository(history);
+        var service = new FraudDetectionService(repository);
+
+        var result = await service.AnalyzeTransactionAsync(
+            CreateTransaction(TransactionType.Expense, 20m, transactionDate));
+
+        Assert.DoesNotContain(result.TriggeredRules, rule => rule.StartsWith("ZScoreOutlier:"));
+    }
+
     private static Transaction CreateTransaction(
         TransactionType type,
         decimal amount,
