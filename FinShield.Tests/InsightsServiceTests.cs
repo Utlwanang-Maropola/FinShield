@@ -1,6 +1,6 @@
 using FinShield.Core.Entities;
 using FinShield.Core.Interfaces;
-using FinShield.Infrastructure.Services;
+using FinShield.Core.Services;
 using Xunit;
 
 namespace FinShield.Tests;
