@@ -94,7 +94,7 @@ namespace FinShield.Infrastructure.Services
                 .Where(t => t.Date.Month == transaction.Date.Month
                     && t.Date.Year == transaction.Date.Year
                     && t.Category == transaction.Category)
-                .Sum(t => (double)t.Amount);
+                .Sum(t => (double)t.Amount) + (double)transaction.Amount;
 
             // Get last month's transactions for comparison
             var previousMonthStart = new DateTime(transaction.Date.Year, transaction.Date.Month, 1).AddMonths(-1);
