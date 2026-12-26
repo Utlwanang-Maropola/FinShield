@@ -56,7 +56,7 @@ public class DashboardServiceTests
         Assert.Equal("Dec 2026", trends[^1].Month);
         Assert.Equal(10_000m, trends[^1].Income);
         Assert.Equal(3_000m, trends[^1].Expenses);
-        Assert.Equal(6, transactions.RequestedPeriods.Count);
+        Assert.Equal(7, transactions.RequestedPeriods.Count); // Requested month plus six trend months.
     }
 
     [Fact]
