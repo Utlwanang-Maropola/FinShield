@@ -116,6 +116,26 @@ public class FraudDetectionServiceTests
         Assert.DoesNotContain(result.TriggeredRules, rule => rule.StartsWith("ZScoreOutlier:"));
     }
 
+
+    [Fact]
+    public async Task AnalyzeTransactionAsync_ZeroValueHistory_DoesNotTriggerLargeTransactionRule()
+    {
+        var transactionDate = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+        var history = new[]
+        {
+            CreateHistoricalExpense(0m, transactionDate.AddDays(-2)),
+            CreateHistoricalExpense(0m, transactionDate.AddDays(-1))
+        };
+        var repository = new InMemoryTransactionRepository(history);
+        var service = new FraudDetectionService(repository);
+
+        var result = await service.AnalyzeTransactionAsync(
+            CreateTransaction(TransactionType.Expense, 100m, transactionDate));
+
+        Assert.DoesNotContain(result.TriggeredRules, rule => rule.StartsWith("LargeTransaction:"));
+        Assert.DoesNotContain(result.TriggeredRules, rule => rule.StartsWith("ZScoreOutlier:"));
+    }
+
     private static Transaction CreateTransaction(
         TransactionType type,
         decimal amount,
