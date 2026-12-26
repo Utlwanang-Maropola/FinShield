@@ -29,5 +29,14 @@ jobs:
       - name: Build solution
         run: dotnet build FinShield.slnx --configuration Release --no-restore
 
-      - name: Run automated tests
-        run: dotnet test FinShield.slnx --configuration Release --no-build --logger "console;verbosity=normal"
+      - name: Run automated tests with code coverage
+        run: dotnet test FinShield.slnx --configuration Release --no-build --logger "console;verbosity=normal" --collect:"XPlat Code Coverage" --results-directory ./TestResults -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura
+
+      - name: Upload code coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: finshield-code-coverage
+          path: TestResults/**/coverage.cobertura.xml
+          if-no-files-found: error
+          retention-days: 30
