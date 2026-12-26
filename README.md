@@ -109,6 +109,19 @@ FinShield/
 - Angular CLI: `npm install -g @angular/cli`
 - SQL Server LocalDB (ships with Visual Studio)
 
+### Backend Configuration
+
+The API reads its database connection string and JWT settings from configuration. Do not commit signing keys or production connection strings.
+
+Set the following environment variables before running the API:
+
+- `ConnectionStrings__DefaultConnection` — your SQL Server connection string.
+- `Jwt__Key` — a securely generated signing key of at least 32 characters.
+- `Jwt__Issuer` — `finshield-api`.
+- `Jwt__Audience` — `finshield-client`.
+
+For local development, use .NET User Secrets or environment variables rather than placing secrets in tracked JSON files.
+
 ### Backend Setup
 
 ```bash
