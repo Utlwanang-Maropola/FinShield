@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -32,6 +33,7 @@ public sealed class FinShieldApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<FinShieldDbContext>();
             services.RemoveAll<DbContextOptions<FinShieldDbContext>>();
+            services.RemoveAll<IDbContextOptionsConfiguration<FinShieldDbContext>>();
 
             services.AddSingleton(_connection);
             services.AddDbContext<FinShieldDbContext>(options =>
