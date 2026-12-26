@@ -37,6 +37,68 @@ public class TransactionsControllerTests
         Assert.Equal(42, repository.LastRequestedUserId);
     }
 
+
+    [Fact]
+    public async Task GetById_WhenTransactionBelongsToUser_ReturnsMappedResponse()
+    {
+        var repository = new FakeTransactionRepository
+        {
+            TransactionToReturn = new Transaction
+            {
+                Id = 99, UserId = 42, Amount = 120m, Type = TransactionType.Expense,
+                Category = "Food", Description = "Lunch", RiskScore = 15, IsFlagged = true
+            }
+        };
+        var controller = CreateController(repository);
+
+        var response = await controller.GetById(99);
+
+        var result = Assert.IsType<OkObjectResult>(response.Result);
+        var body = Assert.IsType<TransactionResponse>(result.Value);
+        Assert.Equal(99, body.Id);
+        Assert.Equal("Expense", body.Type);
+        Assert.Equal(15, body.RiskScore);
+        Assert.True(body.IsFlagged);
+    }
+
+    [Fact]
+    public async Task Update_WhenTransactionBelongsToUser_UpdatesAndReturnsMappedResponse()
+    {
+        var repository = new FakeTransactionRepository
+        {
+            TransactionToReturn = new Transaction { Id = 99, UserId = 42, Amount = 10m }
+        };
+        var controller = CreateController(repository);
+
+        var response = await controller.Update(99, CreateRequest(type: "Income"));
+
+        var result = Assert.IsType<OkObjectResult>(response.Result);
+        var body = Assert.IsType<TransactionResponse>(result.Value);
+        Assert.Equal(125.50m, repository.UpdatedTransaction!.Amount);
+        Assert.Equal(TransactionType.Income, repository.UpdatedTransaction.Type);
+        Assert.Equal("Food", repository.UpdatedTransaction.Category);
+        Assert.Equal("Lunch", repository.UpdatedTransaction.Description);
+        Assert.Equal("Cafe", repository.UpdatedTransaction.MerchantName);
+        Assert.Equal("Pretoria", repository.UpdatedTransaction.Location);
+        Assert.Equal(125.50m, body.Amount);
+        Assert.Equal("Income", body.Type);
+    }
+
+    [Fact]
+    public async Task Update_WithInvalidTransactionType_ReturnsBadRequestWithoutUpdating()
+    {
+        var repository = new FakeTransactionRepository
+        {
+            TransactionToReturn = new Transaction { Id = 99, UserId = 42 }
+        };
+        var controller = CreateController(repository);
+
+        var response = await controller.Update(99, CreateRequest(type: "Transfer"));
+
+        Assert.IsType<BadRequestObjectResult>(response.Result);
+        Assert.False(repository.UpdateCalled);
+    }
+
     [Fact]
     public async Task Update_WhenTransactionDoesNotBelongToUser_ReturnsNotFound()
     {
