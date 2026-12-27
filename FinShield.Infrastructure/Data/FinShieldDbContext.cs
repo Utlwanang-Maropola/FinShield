@@ -8,7 +8,6 @@ namespace FinShield.Infrastructure.Data
         public FinShieldDbContext(DbContextOptions<FinShieldDbContext> options) : base(options) { }
 
         public DbSet<AppUser> Users => Set<AppUser>();
-        public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
         public DbSet<Transaction> Transactions => Set<Transaction>();
         public DbSet<FraudAlert> FraudAlerts => Set<FraudAlert>();
         public DbSet<Budget> Budgets => Set<Budget>();
@@ -24,18 +23,6 @@ namespace FinShield.Infrastructure.Data
                 e.Property(u => u.FirstName).IsRequired().HasMaxLength(100);
                 e.Property(u => u.LastName).IsRequired().HasMaxLength(100);
                 e.Property(u => u.Role).IsRequired().HasMaxLength(20);
-            });
-
-            m.Entity<RefreshToken>(e =>
-            {
-                e.HasKey(t => t.Id);
-                e.Property(t => t.TokenHash).IsRequired().HasMaxLength(64);
-                e.HasIndex(t => t.TokenHash).IsUnique();
-                e.HasIndex(t => new { t.UserId, t.RevokedAt, t.ExpiresAt });
-                e.HasOne(t => t.User)
-                 .WithMany()
-                 .HasForeignKey(t => t.UserId)
-                 .OnDelete(DeleteBehavior.Cascade);
             });
 
             m.Entity<Transaction>(e =>
