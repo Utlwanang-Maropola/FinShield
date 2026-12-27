@@ -31,6 +31,7 @@ builder.Services.AddDbContext<FinShieldDbContext>(opt =>
 // --- Dependency Injection ---
 // Repositories
 builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
 builder.Services.AddScoped<ITransactionRepository, TransactionRepository>();
 builder.Services.AddScoped<IFraudAlertRepository, FraudAlertRepository>();
 builder.Services.AddScoped<IBudgetRepository, BudgetRepository>();
