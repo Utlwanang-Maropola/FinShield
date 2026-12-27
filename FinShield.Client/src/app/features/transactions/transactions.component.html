@@ -125,10 +125,10 @@
       <ng-container matColumnDef="actions">
         <th mat-header-cell *matHeaderCellDef></th>
         <td mat-cell *matCellDef="let t">
-          <button mat-icon-button (click)="edit(t)">
+          <button mat-icon-button (click)="edit(t)" [attr.aria-label]="'Edit transaction from ' + (t.merchantName || t.description || t.category)">
             <mat-icon>edit</mat-icon>
           </button>
-          <button mat-icon-button color="warn" (click)="delete(t.id)">
+          <button mat-icon-button color="warn" (click)="delete(t.id)" [attr.aria-label]="'Delete transaction from ' + (t.merchantName || t.description || t.category)">
             <mat-icon>delete</mat-icon>
           </button>
         </td>
