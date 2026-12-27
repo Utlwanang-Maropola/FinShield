@@ -16,9 +16,15 @@ var builder = WebApplication.CreateBuilder(args);
 
 // --- Database ---
 // Register the DbContext with SQL Server
-// The connection string is read from appsettings.json
+// Require an explicitly configured database connection instead of silently
+// falling back to a developer's LocalDB instance.
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException(
+        "Database connection is not configured. Set ConnectionStrings__DefaultConnection.");
+
 builder.Services.AddDbContext<FinShieldDbContext>(opt =>
-    opt.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+    opt.UseSqlServer(connectionString));
 
 // --- Dependency Injection ---
 // Repositories
@@ -34,6 +40,18 @@ builder.Services.AddScoped<IInsightsService, InsightsService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 
 // --- JWT Authentication ---
+// Validate required JWT settings at startup so configuration errors are explicit.
+var jwtKey = builder.Configuration["Jwt:Key"];
+var jwtIssuer = builder.Configuration["Jwt:Issuer"];
+var jwtAudience = builder.Configuration["Jwt:Audience"];
+
+if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
+    throw new InvalidOperationException("Jwt:Key must be configured and contain at least 32 bytes.");
+if (string.IsNullOrWhiteSpace(jwtIssuer))
+    throw new InvalidOperationException("Jwt:Issuer must be configured.");
+if (string.IsNullOrWhiteSpace(jwtAudience))
+    throw new InvalidOperationException("Jwt:Audience must be configured.");
+
 // Configure the API to validate JWT tokens on every request
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(opt =>
@@ -44,10 +62,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
-            ValidIssuer = builder.Configuration["Jwt:Issuer"],
-            ValidAudience = builder.Configuration["Jwt:Audience"],
+            ValidIssuer = jwtIssuer,
+            ValidAudience = jwtAudience,
             IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!))
+                Encoding.UTF8.GetBytes(jwtKey))
         };
 
         // Recheck account status for every authenticated request so a suspended
@@ -75,10 +93,17 @@ builder.Services.AddAuthorization();
 builder.Services.AddControllers();
 
 // --- CORS ---
-// Allow the Angular dev server to call the API
+// Configure trusted frontend origins through Cors:AllowedOrigins.
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>() ?? ["http://localhost:4200"];
+
+if (allowedOrigins.Length == 0 || allowedOrigins.Any(string.IsNullOrWhiteSpace))
+    throw new InvalidOperationException("Cors:AllowedOrigins must contain at least one valid origin.");
+
 builder.Services.AddCors(opt =>
-    opt.AddPolicy("AngularDev", p =>
-        p.WithOrigins("http://localhost:4200")
+    opt.AddPolicy("Frontend", p =>
+        p.WithOrigins(allowedOrigins)
          .AllowAnyMethod()
          .AllowAnyHeader()));
 
@@ -102,7 +127,7 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 // CORS must come before Authentication and Authorization
-app.UseCors("AngularDev");
+app.UseCors("Frontend");
 
 // Authentication must come before Authorization
 app.UseAuthentication();
