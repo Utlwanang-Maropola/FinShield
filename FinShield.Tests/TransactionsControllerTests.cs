@@ -221,6 +221,35 @@ public class TransactionsControllerTests
     }
 
     [Fact]
+    public async Task ImportCsv_ParsesQuotedCommasInDescriptionAndMerchant()
+    {
+        var repository = new FakeTransactionRepository();
+        var controller = CreateController(repository);
+        var csv = """
+            Date,Amount,Type,Category,Description,MerchantName
+            2026-12-07,75,Expense,Food,"Lunch, with a colleague","Cafe, Pretoria"
+            """;
+
+        var response = await controller.ImportCsv(CreateCsvFile(csv));
+
+        var body = Assert.IsType<CsvImportResult>(Assert.IsType<OkObjectResult>(response.Result).Value);
+        Assert.Equal(1, body.Imported);
+        Assert.Equal("Lunch, with a colleague", repository.AddedTransaction!.Description);
+        Assert.Equal("Cafe, Pretoria", repository.AddedTransaction.MerchantName);
+    }
+
+    [Fact]
+    public async Task ImportCsv_WhenFileExceedsFiveMegabytes_ReturnsBadRequest()
+    {
+        var controller = CreateController();
+        var content = new string('a', 5 * 1024 * 1024 + 1);
+
+        var response = await controller.ImportCsv(CreateCsvFile(content));
+
+        Assert.IsType<BadRequestObjectResult>(response.Result);
+    }
+
+    [Fact]
     public async Task ImportCsv_WhenOptionalColumnsAreMissing_UsesEmptyDescriptionAndNullMerchant()
     {
         var repository = new FakeTransactionRepository();
