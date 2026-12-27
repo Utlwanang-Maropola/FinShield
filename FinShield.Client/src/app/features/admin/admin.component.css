@@ -63,3 +63,18 @@ table { width: 100%; }
 @media (max-width: 768px) {
   .stat-grid { grid-template-columns: 1fr 1fr; }
 }
+
+
+@media (max-width: 768px) {
+  .page { padding: 20px 16px; }
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tab-content { overflow-x: auto; }
+  table { min-width: 600px; }
+}
+
+@media (max-width: 480px) {
+  .page { padding: 16px 12px; }
+  .stat-grid { grid-template-columns: 1fr; }
+  .filter-row { flex-wrap: wrap; }
+  .alert-main { align-items: flex-start; }
+}
