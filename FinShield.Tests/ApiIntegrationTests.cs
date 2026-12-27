@@ -227,6 +227,29 @@ public class ApiIntegrationTests
     }
 
     [Fact]
+    public async Task SuspendedUser_CannotUsePreviouslyIssuedToken()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User"));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var user = await db.Users.FindAsync(1);
+            Assert.NotNull(user);
+            user.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        var response = await client.GetAsync("/api/transactions");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Admin_CanResolveAnotherUsersFraudAlert()
     {
         using var factory = new FinShieldApiFactory();
