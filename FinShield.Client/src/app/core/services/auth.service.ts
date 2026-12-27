@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { tap } from 'rxjs/operators';
+import { Observable, tap } from 'rxjs';
 import { AuthResponse } from '../models/models';
 import { environment } from '../../../environments/environment';
 
@@ -12,24 +12,34 @@ export class AuthService {
   private readonly TOKEN_KEY = 'fs_token';
   private readonly USER_KEY = 'fs_user';
 
-  // Signal that holds the current logged in user.
   currentUser = signal<CurrentUser | null>(this.loadUser());
 
   constructor(private http: HttpClient, private router: Router) {}
 
   login(email: string, password: string) {
     return this.http
-      .post<AuthResponse>(`${environment.apiUrl}/auth/login`, { email, password })
+      .post<AuthResponse>(`${environment.apiUrl}/auth/login`, { email, password }, { withCredentials: true })
       .pipe(tap(res => this.setSession(res)));
   }
 
   register(email: string, password: string, firstName: string, lastName: string) {
     return this.http
-      .post<AuthResponse>(`${environment.apiUrl}/auth/register`, { email, password, firstName, lastName })
+      .post<AuthResponse>(`${environment.apiUrl}/auth/register`, { email, password, firstName, lastName }, { withCredentials: true })
+      .pipe(tap(res => this.setSession(res)));
+  }
+
+  refreshSession(): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${environment.apiUrl}/auth/refresh`, {}, { withCredentials: true })
       .pipe(tap(res => this.setSession(res)));
   }
 
   logout() {
+    this.http.post(`${environment.apiUrl}/auth/logout`, {}, { withCredentials: true })
+      .subscribe({ complete: () => this.clearSession(), error: () => this.clearSession() });
+  }
+
+  clearSession() {
     localStorage.removeItem(this.TOKEN_KEY);
     localStorage.removeItem(this.USER_KEY);
     this.currentUser.set(null);
@@ -40,7 +50,6 @@ export class AuthService {
   isAuthenticated = () => !!this.getToken();
   isAdmin = () => this.currentUser()?.role === 'Admin';
 
-  // Saves the token and user info so the user stays logged in after refresh.
   private setSession(res: AuthResponse) {
     localStorage.setItem(this.TOKEN_KEY, res.token);
     const user: CurrentUser = {
@@ -52,7 +61,6 @@ export class AuthService {
     this.currentUser.set(user);
   }
 
-  // Treat malformed or unexpected persisted data as a signed-out session.
   private loadUser(): CurrentUser | null {
     try {
       const stored = localStorage.getItem(this.USER_KEY);
@@ -72,11 +80,7 @@ export class AuthService {
         throw new Error('Stored user session has an invalid shape.');
       }
 
-      return {
-        email: user.email,
-        firstName: user.firstName,
-        role: user.role
-      };
+      return { email: user.email, firstName: user.firstName, role: user.role };
     } catch {
       localStorage.removeItem(this.USER_KEY);
       localStorage.removeItem(this.TOKEN_KEY);
