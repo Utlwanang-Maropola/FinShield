@@ -129,6 +129,22 @@ public class AdminControllerCoverageTests
         Assert.False(alerts.UpdateCalled);
     }
 
+    [Theory]
+    [InlineData("Open")]
+    [InlineData("0")]
+    [InlineData("1")]
+    [InlineData("2")]
+    public async Task ResolveAlert_WithNonResolutionStatus_ReturnsBadRequest(string action)
+    {
+        var alerts = new AdminAlertRepositoryFake { AlertToReturn = new FraudAlert { Id = 2 } };
+        var controller = CreateController(new AdminUserRepositoryFake(), alerts, new AdminDashboardFake());
+
+        var response = await controller.ResolveAlert(2, new ResolveAlertRequest(action));
+
+        Assert.IsType<BadRequestObjectResult>(response);
+        Assert.False(alerts.UpdateCalled);
+    }
+
     [Fact]
     public async Task ResolveAlert_WithInvalidAction_ReturnsBadRequest()
     {
