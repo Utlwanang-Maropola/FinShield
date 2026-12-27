@@ -25,7 +25,7 @@ public class AuthControllerTests
             .AddInMemoryCollection(settings)
             .Build();
 
-        return new AuthController(users, config);
+        return new AuthController(users, new FakeRefreshTokenRepository(), config);
     }
 
     [Fact]
@@ -131,6 +131,30 @@ public class AuthControllerTests
         var result = await controller.Login(new LoginRequest("suspended@example.com", "StrongPass123"));
 
         Assert.IsType<ForbidResult>(result.Result);
+    }
+
+    private sealed class FakeRefreshTokenRepository : IRefreshTokenRepository
+    {
+        public List<RefreshToken> Tokens { get; } = [];
+
+        public Task<RefreshToken?> GetByTokenHashAsync(string tokenHash) =>
+            Task.FromResult(Tokens.SingleOrDefault(t => t.TokenHash == tokenHash));
+
+        public Task<RefreshToken> AddAsync(RefreshToken refreshToken)
+        {
+            refreshToken.Id = Tokens.Count + 1;
+            Tokens.Add(refreshToken);
+            return Task.FromResult(refreshToken);
+        }
+
+        public Task<RefreshToken> UpdateAsync(RefreshToken refreshToken) => Task.FromResult(refreshToken);
+
+        public Task RevokeAllActiveAsync(int userId, DateTime revokedAt)
+        {
+            foreach (var token in Tokens.Where(t => t.UserId == userId && t.RevokedAt == null))
+                token.RevokedAt = revokedAt;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeUserRepository : IUserRepository
