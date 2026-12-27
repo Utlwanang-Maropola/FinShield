@@ -48,7 +48,7 @@ namespace FinShield.API.Controllers
             if (alert is null || alert.UserId != UserId)
                 return NotFound();
 
-            if (!Enum.TryParse<AlertStatus>(req.Action, out var status))
+            if (!TryParseResolution(req.Action, out var status))
                 return BadRequest("Use 'Reviewed' or 'Dismissed'.");
 
             // Record when and who resolved the alert
@@ -58,6 +58,10 @@ namespace FinShield.API.Controllers
 
             return Ok(Map(await _repo.UpdateAsync(alert)));
         }
+
+        private static bool TryParseResolution(string? action, out AlertStatus status) =>
+            Enum.TryParse(action, ignoreCase: true, out status)
+            && status is AlertStatus.Reviewed or AlertStatus.Dismissed;
 
         // Maps a FraudAlert entity to a FraudAlertResponse DTO
         // Also maps the nested Transaction so the frontend has all the info it needs
