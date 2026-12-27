@@ -1,10 +1,20 @@
 import { HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { AuthService } from '../services/auth.service';
+import { environment } from '../../../environments/environment';
 
-// Automatically attaches the JWT token to every outgoing HTTP request
-// This means we don't have to manually add the Authorization header in every service
+// Attach credentials only to requests targeting the configured API base path.
+// This prevents the bearer token from being sent to unrelated third-party URLs.
 export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
+  const apiBaseUrl = environment.apiUrl.replace(/\/$/, '');
+  const isApiRequest =
+    req.url === apiBaseUrl ||
+    req.url.startsWith(`${apiBaseUrl}/`);
+
+  if (!isApiRequest) {
+    return next(req);
+  }
+
   const token = inject(AuthService).getToken();
 
   if (token) {
