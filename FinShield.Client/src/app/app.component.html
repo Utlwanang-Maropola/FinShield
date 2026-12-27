@@ -43,7 +43,7 @@
           <mat-icon>account_circle</mat-icon>
           <span>{{ auth.currentUser()?.firstName }}</span>
         </div>
-        <button mat-icon-button (click)="auth.logout()" title="Logout">
+        <button mat-icon-button (click)="auth.logout()" title="Logout" aria-label="Log out of FinShield">
           <mat-icon>logout</mat-icon>
         </button>
       </div>
