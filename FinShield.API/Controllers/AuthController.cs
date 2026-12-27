@@ -70,6 +70,9 @@ namespace FinShield.API.Controllers
         [EnableRateLimiting("auth-refresh")]
         public async Task<ActionResult<AuthResponse>> Refresh()
         {
+            if (!HasTrustedOrigin())
+                return StatusCode(StatusCodes.Status403Forbidden);
+
             if (!Request.Cookies.TryGetValue(RefreshCookieName, out var rawToken) ||
                 string.IsNullOrWhiteSpace(rawToken))
             {
@@ -126,6 +129,9 @@ namespace FinShield.API.Controllers
         [HttpPost("logout")]
         public async Task<IActionResult> Logout()
         {
+            if (!HasTrustedOrigin())
+                return StatusCode(StatusCodes.Status403Forbidden);
+
             if (Request.Cookies.TryGetValue(RefreshCookieName, out var rawToken) &&
                 !string.IsNullOrWhiteSpace(rawToken))
             {
@@ -204,6 +210,30 @@ namespace FinShield.API.Controllers
                 signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
 
             return new JwtSecurityTokenHandler().WriteToken(token);
+        }
+
+        // Refresh and logout authenticate through an automatically attached cookie.
+        // Require an exact configured Origin so a hostile site cannot trigger either action.
+        private bool HasTrustedOrigin()
+        {
+            var origin = Request.Headers.Origin.ToString();
+            if (string.IsNullOrWhiteSpace(origin) ||
+                !Uri.TryCreate(origin, UriKind.Absolute, out var requestOrigin) ||
+                requestOrigin.AbsolutePath != "/" ||
+                !string.IsNullOrEmpty(requestOrigin.Query) ||
+                !string.IsNullOrEmpty(requestOrigin.Fragment) ||
+                !string.IsNullOrEmpty(requestOrigin.UserInfo))
+            {
+                return false;
+            }
+
+            var trustedOrigins = _config.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+            return trustedOrigins.Any(configured =>
+                Uri.TryCreate(configured, UriKind.Absolute, out var trustedOrigin) &&
+                string.Equals(
+                    requestOrigin.GetLeftPart(UriPartial.Authority),
+                    trustedOrigin.GetLeftPart(UriPartial.Authority),
+                    StringComparison.OrdinalIgnoreCase));
         }
 
         private static string GenerateRefreshToken() =>
