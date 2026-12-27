@@ -241,6 +241,8 @@ public class ApiIntegrationTests
             await db.SaveChangesAsync();
         }
 
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:4200");
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:4200");
         var login = await client.PostAsJsonAsync("/api/auth/login",
             new { email = "user@example.com", password = "CorrectPassword123" });
 
@@ -300,6 +302,106 @@ public class ApiIntegrationTests
         var dbVerify = verifyScope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
         Assert.All(await dbVerify.RefreshTokens.Where(token => token.UserId == 1).ToListAsync(),
             token => Assert.NotNull(token.RevokedAt));
+    }
+
+    [Fact]
+    public async Task Refresh_UntrustedOrigin_ReturnsForbiddenWithoutRevokingToken()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false });
+        factory.ResetAndSeedDatabase();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var user = await db.Users.FindAsync(1);
+            Assert.NotNull(user);
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword("CorrectPassword123");
+            await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:4200");
+        var login = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "user@example.com", password = "CorrectPassword123" });
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")
+            .Where(value => value.StartsWith("fs_refresh=", StringComparison.Ordinal))).Split(';')[0];
+
+        client.DefaultRequestHeaders.Remove("Origin");
+        client.DefaultRequestHeaders.Add("Origin", "https://attacker.example");
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        var response = await client.PostAsJsonAsync("/api/auth/refresh", new { });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using var verifyScope = factory.Services.CreateScope();
+        var dbVerify = verifyScope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        Assert.Single(await dbVerify.RefreshTokens.Where(token => token.UserId == 1 && token.RevokedAt == null).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Logout_TrustedOrigin_RevokesRefreshTokenAndClearsCookie()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false });
+        factory.ResetAndSeedDatabase();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var user = await db.Users.FindAsync(1);
+            Assert.NotNull(user);
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword("CorrectPassword123");
+            await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:4200");
+        var login = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "user@example.com", password = "CorrectPassword123" });
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")
+            .Where(value => value.StartsWith("fs_refresh=", StringComparison.Ordinal))).Split(';')[0];
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+
+        var logout = await client.PostAsJsonAsync("/api/auth/logout", new { });
+
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.Contains(logout.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith("fs_refresh=;", StringComparison.Ordinal));
+        using var verifyScope = factory.Services.CreateScope();
+        var dbVerify = verifyScope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        var storedToken = await dbVerify.RefreshTokens.SingleAsync();
+        Assert.NotNull(storedToken.RevokedAt);
+    }
+
+    [Fact]
+    public async Task Logout_UntrustedOrigin_ReturnsForbiddenAndDoesNotRevokeToken()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false });
+        factory.ResetAndSeedDatabase();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var user = await db.Users.FindAsync(1);
+            Assert.NotNull(user);
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword("CorrectPassword123");
+            await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:4200");
+        var login = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "user@example.com", password = "CorrectPassword123" });
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")
+            .Where(value => value.StartsWith("fs_refresh=", StringComparison.Ordinal))).Split(';')[0];
+
+        client.DefaultRequestHeaders.Remove("Origin");
+        client.DefaultRequestHeaders.Add("Origin", "https://attacker.example");
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        var logout = await client.PostAsJsonAsync("/api/auth/logout", new { });
+
+        Assert.Equal(HttpStatusCode.Forbidden, logout.StatusCode);
+        using var verifyScope = factory.Services.CreateScope();
+        var dbVerify = verifyScope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        Assert.Null((await dbVerify.RefreshTokens.SingleAsync()).RevokedAt);
     }
 
     [Fact]
