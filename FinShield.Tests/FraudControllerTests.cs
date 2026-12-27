@@ -54,6 +54,22 @@ public class FraudControllerTests
         Assert.False(repository.UpdateCalled);
     }
 
+    [Theory]
+    [InlineData("Open")]
+    [InlineData("0")]
+    [InlineData("1")]
+    [InlineData("2")]
+    public async Task Resolve_WithNonResolutionStatus_ReturnsBadRequest(string action)
+    {
+        var repository = new FakeFraudAlertRepository();
+        var controller = CreateController(repository);
+
+        var response = await controller.Resolve(99, new ResolveAlertRequest(action));
+
+        Assert.IsType<BadRequestObjectResult>(response.Result);
+        Assert.False(repository.UpdateCalled);
+    }
+
     [Fact]
     public async Task Resolve_WithInvalidAction_ReturnsBadRequest()
     {
