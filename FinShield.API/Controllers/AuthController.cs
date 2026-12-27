@@ -1,4 +1,4 @@
-﻿using FinShield.API.DTOs;
+using FinShield.API.DTOs;
 using FinShield.Core.Entities;
 using FinShield.Core.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace FinShield.API.Controllers
@@ -14,33 +15,32 @@ namespace FinShield.API.Controllers
     [Route("api/[controller]")]
     public class AuthController : ControllerBase
     {
+        private const string RefreshCookieName = "fs_refresh";
+        private const int DefaultRefreshTokenDays = 7;
         private readonly IUserRepository _users;
+        private readonly IRefreshTokenRepository _refreshTokens;
         private readonly IConfiguration _config;
 
-        public AuthController(IUserRepository users, IConfiguration config)
+        public AuthController(
+            IUserRepository users,
+            IRefreshTokenRepository refreshTokens,
+            IConfiguration config)
         {
             _users = users;
+            _refreshTokens = refreshTokens;
             _config = config;
         }
 
-        /// <summary>
-        /// Registers a new user account.
-        /// Hashes the password using BCrypt before storing it.
-        /// Returns a JWT token so the user is immediately logged in after registering.
-        /// </summary>
         [HttpPost("register")]
         [EnableRateLimiting("auth-register")]
         public async Task<ActionResult<AuthResponse>> Register(RegisterRequest req)
         {
-            // Check if email is already taken
             if (await _users.ExistsAsync(req.Email))
                 return Conflict("Email already registered.");
 
-            // Never store plain text passwords - always hash them
-            // BCrypt automatically handles salting so rainbow table attacks won't work
             var user = new AppUser
             {
-                Email = req.Email.ToLower(),
+                Email = req.Email.ToLowerInvariant(),
                 PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.Password),
                 FirstName = req.FirstName,
                 LastName = req.LastName,
@@ -48,40 +48,117 @@ namespace FinShield.API.Controllers
             };
 
             await _users.AddAsync(user);
-
-            // Return a token immediately so the frontend can log the user in
-            return Ok(new AuthResponse(GenerateToken(user), user.Email, user.FirstName, user.Role));
+            return Ok(await CreateAuthResponseAsync(user));
         }
 
-        /// <summary>
-        /// Logs in an existing user.
-        /// Verifies the password against the stored BCrypt hash.
-        /// Returns a JWT token the frontend stores and sends with every request.
-        /// </summary>
         [HttpPost("login")]
         [EnableRateLimiting("auth-login")]
         public async Task<ActionResult<AuthResponse>> Login(LoginRequest req)
         {
             var user = await _users.GetByEmailAsync(req.Email);
 
-            // BCrypt.Verify compares the plain text password against the stored hash
-            // Returns false if user not found or password is wrong - same error message for security
             if (user is null || !BCrypt.Net.BCrypt.Verify(req.Password, user.PasswordHash))
                 return Unauthorized("Invalid credentials.");
 
-            // Prevent suspended users from logging in
             if (!user.IsActive)
                 return Forbid();
 
-            return Ok(new AuthResponse(GenerateToken(user), user.Email, user.FirstName, user.Role));
+            return Ok(await CreateAuthResponseAsync(user));
         }
 
-        /// <summary>
-        /// Generates a JWT token for a user.
-        /// The token contains claims (user id, email, role) that the API reads
-        /// on every request to know who is making the call.
-        /// Access tokens expire after the configured lifetime (60 minutes by default).
-        /// </summary>
+        [HttpPost("refresh")]
+        [EnableRateLimiting("auth-refresh")]
+        public async Task<ActionResult<AuthResponse>> Refresh()
+        {
+            if (!Request.Cookies.TryGetValue(RefreshCookieName, out var rawToken) ||
+                string.IsNullOrWhiteSpace(rawToken))
+            {
+                ClearRefreshCookie();
+                return Unauthorized();
+            }
+
+            var now = DateTime.UtcNow;
+            var tokenHash = HashRefreshToken(rawToken);
+            var storedToken = await _refreshTokens.GetByTokenHashAsync(tokenHash);
+
+            if (storedToken is null)
+            {
+                ClearRefreshCookie();
+                return Unauthorized();
+            }
+
+            // A previously rotated token being presented again indicates reuse.
+            // Revoke every active session for the affected account.
+            if (storedToken.RevokedAt.HasValue)
+            {
+                await _refreshTokens.RevokeAllActiveAsync(storedToken.UserId, now);
+                ClearRefreshCookie();
+                return Unauthorized();
+            }
+
+            if (storedToken.ExpiresAt <= now || !storedToken.User.IsActive)
+            {
+                storedToken.RevokedAt = now;
+                await _refreshTokens.UpdateAsync(storedToken);
+                ClearRefreshCookie();
+                return Unauthorized();
+            }
+
+            var nextRawToken = GenerateRefreshToken();
+            var nextHash = HashRefreshToken(nextRawToken);
+
+            storedToken.RevokedAt = now;
+            storedToken.ReplacedByTokenHash = nextHash;
+            await _refreshTokens.UpdateAsync(storedToken);
+
+            await _refreshTokens.AddAsync(new RefreshToken
+            {
+                UserId = storedToken.UserId,
+                TokenHash = nextHash,
+                CreatedAt = now,
+                ExpiresAt = now.AddDays(GetRefreshTokenLifetimeDays())
+            });
+
+            SetRefreshCookie(nextRawToken, now.AddDays(GetRefreshTokenLifetimeDays()));
+            return Ok(CreateAuthResponse(storedToken.User));
+        }
+
+        [HttpPost("logout")]
+        public async Task<IActionResult> Logout()
+        {
+            if (Request.Cookies.TryGetValue(RefreshCookieName, out var rawToken) &&
+                !string.IsNullOrWhiteSpace(rawToken))
+            {
+                var storedToken = await _refreshTokens.GetByTokenHashAsync(HashRefreshToken(rawToken));
+                if (storedToken is not null && !storedToken.RevokedAt.HasValue)
+                {
+                    storedToken.RevokedAt = DateTime.UtcNow;
+                    await _refreshTokens.UpdateAsync(storedToken);
+                }
+            }
+
+            ClearRefreshCookie();
+            return NoContent();
+        }
+
+        private async Task<AuthResponse> CreateAuthResponseAsync(AppUser user)
+        {
+            var now = DateTime.UtcNow;
+            var rawToken = GenerateRefreshToken();
+            await _refreshTokens.AddAsync(new RefreshToken
+            {
+                UserId = user.Id,
+                TokenHash = HashRefreshToken(rawToken),
+                CreatedAt = now,
+                ExpiresAt = now.AddDays(GetRefreshTokenLifetimeDays())
+            });
+            SetRefreshCookie(rawToken, now.AddDays(GetRefreshTokenLifetimeDays()));
+            return CreateAuthResponse(user);
+        }
+
+        private AuthResponse CreateAuthResponse(AppUser user) =>
+            new(GenerateAccessToken(user), user.Email, user.FirstName, user.Role);
+
         private int GetAccessTokenLifetimeMinutes()
         {
             const int defaultLifetimeMinutes = 60;
@@ -90,25 +167,27 @@ namespace FinShield.API.Controllers
             if (string.IsNullOrWhiteSpace(configuredValue))
                 return defaultLifetimeMinutes;
 
-            if (!int.TryParse(configuredValue, out var lifetimeMinutes) ||
-                lifetimeMinutes < 5 ||
-                lifetimeMinutes > 1440)
-            {
-                throw new InvalidOperationException(
-                    "Jwt:AccessTokenMinutes must be between 5 and 1440 minutes.");
-            }
+            if (!int.TryParse(configuredValue, out var minutes) || minutes < 5 || minutes > 1440)
+                throw new InvalidOperationException("Jwt:AccessTokenMinutes must be between 5 and 1440 minutes.");
 
-            return lifetimeMinutes;
+            return minutes;
         }
 
-        private string GenerateToken(AppUser user)
+        private int GetRefreshTokenLifetimeDays()
         {
-            // The signing key must match what is configured in Program.cs
-            var key = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(_config["Jwt:Key"]!));
+            var configuredValue = _config["Jwt:RefreshTokenDays"];
+            if (string.IsNullOrWhiteSpace(configuredValue))
+                return DefaultRefreshTokenDays;
 
-            // Claims are pieces of information embedded inside the token
-            // The frontend cannot modify these without invalidating the token
+            if (!int.TryParse(configuredValue, out var days) || days < 1 || days > 90)
+                throw new InvalidOperationException("Jwt:RefreshTokenDays must be between 1 and 90 days.");
+
+            return days;
+        }
+
+        private string GenerateAccessToken(AppUser user)
+        {
+            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Jwt:Key"]!));
             var claims = new[]
             {
                 new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
@@ -122,10 +201,39 @@ namespace FinShield.API.Controllers
                 audience: _config["Jwt:Audience"],
                 claims: claims,
                 expires: DateTime.UtcNow.AddMinutes(GetAccessTokenLifetimeMinutes()),
-                signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256)
-            );
+                signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
 
             return new JwtSecurityTokenHandler().WriteToken(token);
+        }
+
+        private static string GenerateRefreshToken() =>
+            Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+
+        private static string HashRefreshToken(string token) =>
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
+        private void SetRefreshCookie(string token, DateTime expires)
+        {
+            Response.Cookies.Append(RefreshCookieName, token, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = Request.IsHttps,
+                SameSite = SameSiteMode.Lax,
+                Path = "/api/auth",
+                Expires = new DateTimeOffset(expires),
+                IsEssential = true
+            });
+        }
+
+        private void ClearRefreshCookie()
+        {
+            Response.Cookies.Delete(RefreshCookieName, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = Request.IsHttps,
+                SameSite = SameSiteMode.Lax,
+                Path = "/api/auth"
+            });
         }
     }
 }
