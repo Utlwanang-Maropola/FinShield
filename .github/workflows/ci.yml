@@ -32,7 +32,34 @@ jobs:
       - name: Run automated tests with code coverage
         run: dotnet test FinShield.slnx --configuration Release --no-build --logger "console;verbosity=normal" --collect:"XPlat Code Coverage" --results-directory ./TestResults -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=cobertura
 
-      - name: Upload code coverage report
+  frontend-build:
+    name: Build Angular frontend
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: FinShield.Client
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: FinShield.Client/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Angular application
+        run: npm run build
+
+  # Upload backend coverage after the .NET test job.
+  # This remains separate so frontend build failures are visible independently.
+  # Upload coverage report
         uses: actions/upload-artifact@v4
         if: always()
         with:
