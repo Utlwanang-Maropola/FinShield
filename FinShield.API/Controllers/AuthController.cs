@@ -2,6 +2,7 @@
 using FinShield.Core.Entities;
 using FinShield.Core.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -28,6 +29,7 @@ namespace FinShield.API.Controllers
         /// Returns a JWT token so the user is immediately logged in after registering.
         /// </summary>
         [HttpPost("register")]
+        [EnableRateLimiting("auth-register")]
         public async Task<ActionResult<AuthResponse>> Register(RegisterRequest req)
         {
             // Check if email is already taken
@@ -57,6 +59,7 @@ namespace FinShield.API.Controllers
         /// Returns a JWT token the frontend stores and sends with every request.
         /// </summary>
         [HttpPost("login")]
+        [EnableRateLimiting("auth-login")]
         public async Task<ActionResult<AuthResponse>> Login(LoginRequest req)
         {
             var user = await _users.GetByEmailAsync(req.Email);
