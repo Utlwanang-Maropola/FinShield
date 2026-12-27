@@ -217,7 +217,7 @@ namespace FinShield.API.Controllers
             Response.Cookies.Append(RefreshCookieName, token, new CookieOptions
             {
                 HttpOnly = true,
-                Secure = Request.IsHttps,
+                Secure = !_config.GetValue<bool>("Cookies:AllowInsecureLocalDevelopment"),
                 SameSite = SameSiteMode.Lax,
                 Path = "/api/auth",
                 Expires = new DateTimeOffset(expires),
@@ -230,7 +230,7 @@ namespace FinShield.API.Controllers
             Response.Cookies.Delete(RefreshCookieName, new CookieOptions
             {
                 HttpOnly = true,
-                Secure = Request.IsHttps,
+                Secure = !_config.GetValue<bool>("Cookies:AllowInsecureLocalDevelopment"),
                 SameSite = SameSiteMode.Lax,
                 Path = "/api/auth"
             });
