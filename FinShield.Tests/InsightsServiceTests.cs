@@ -34,7 +34,7 @@ public class InsightsServiceTests
 
         var result = (await service.GenerateInsightsAsync(1, 12, 2026)).ToList();
 
-        var insight = Assert.Single(result.Where(i => i.Type == InsightType.SpendingIncrease));
+        var insight = Assert.Single(result, i => i.Type == InsightType.SpendingIncrease);
         Assert.Equal(InsightSeverity.Warning, insight.Severity);
         Assert.Equal(60d, insight.ChangePercent);
         Assert.Equal("Groceries", insight.Category);
@@ -50,7 +50,7 @@ public class InsightsServiceTests
 
         var result = (await service.GenerateInsightsAsync(1, 12, 2026)).ToList();
 
-        var insight = Assert.Single(result.Where(i => i.Type == InsightType.SpendingDecrease));
+        var insight = Assert.Single(result, i => i.Type == InsightType.SpendingDecrease);
         Assert.Equal(InsightSeverity.Info, insight.Severity);
         Assert.Equal(-20d, insight.ChangePercent);
     }
@@ -80,7 +80,7 @@ public class InsightsServiceTests
 
         var result = (await service.GenerateInsightsAsync(1, 12, 2026)).ToList();
 
-        var insight = Assert.Single(result.Where(i => i.Type == InsightType.BudgetExceeded));
+        var insight = Assert.Single(result, i => i.Type == InsightType.BudgetExceeded);
         Assert.Equal(InsightSeverity.Critical, insight.Severity);
         Assert.Equal(125d, insight.ChangePercent);
         Assert.Contains("R25", insight.Message);
@@ -97,7 +97,7 @@ public class InsightsServiceTests
 
         var result = (await service.GenerateInsightsAsync(1, 12, 2026)).ToList();
 
-        var insight = Assert.Single(result.Where(i => i.Type == InsightType.BudgetWarning));
+        var insight = Assert.Single(result, i => i.Type == InsightType.BudgetWarning);
         Assert.Equal(80d, insight.ChangePercent);
         Assert.Equal(InsightSeverity.Warning, insight.Severity);
     }
