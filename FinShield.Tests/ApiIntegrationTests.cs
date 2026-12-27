@@ -229,7 +229,7 @@ public class ApiIntegrationTests
     public async Task Login_Refresh_RotatesRefreshCookieAndReturnsNewAccessToken()
     {
         using var factory = new FinShieldApiFactory();
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false });
         factory.ResetAndSeedDatabase();
 
         using (var scope = factory.Services.CreateScope())
@@ -270,7 +270,7 @@ public class ApiIntegrationTests
     public async Task Refresh_ReusedRotatedToken_RevokesAllActiveSessions()
     {
         using var factory = new FinShieldApiFactory();
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false });
         factory.ResetAndSeedDatabase();
 
         using (var scope = factory.Services.CreateScope())
