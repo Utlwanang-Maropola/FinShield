@@ -128,8 +128,22 @@ namespace FinShield.API.Controllers
             return NoContent();
         }
 
-        private static bool TryParseResolution(string? action, out AlertStatus status) =>
-            Enum.TryParse(action, ignoreCase: true, out status)
-            && status is AlertStatus.Reviewed or AlertStatus.Dismissed;
+        private static bool TryParseResolution(string? action, out AlertStatus status)
+        {
+            if (string.Equals(action?.Trim(), nameof(AlertStatus.Reviewed), StringComparison.OrdinalIgnoreCase))
+            {
+                status = AlertStatus.Reviewed;
+                return true;
+            }
+
+            if (string.Equals(action?.Trim(), nameof(AlertStatus.Dismissed), StringComparison.OrdinalIgnoreCase))
+            {
+                status = AlertStatus.Dismissed;
+                return true;
+            }
+
+            status = default;
+            return false;
+        }
     }
 }
