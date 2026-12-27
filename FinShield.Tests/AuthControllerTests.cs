@@ -3,6 +3,7 @@ using FinShield.API.DTOs;
 using FinShield.Core.Entities;
 using FinShield.Core.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -25,7 +26,12 @@ public class AuthControllerTests
             .AddInMemoryCollection(settings)
             .Build();
 
-        return new AuthController(users, new FakeRefreshTokenRepository(), config);
+        var controller = new AuthController(users, new FakeRefreshTokenRepository(), config);
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+        return controller;
     }
 
     [Fact]
