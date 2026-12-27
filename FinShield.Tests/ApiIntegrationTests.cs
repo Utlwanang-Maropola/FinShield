@@ -242,7 +242,6 @@ public class ApiIntegrationTests
         }
 
         client.DefaultRequestHeaders.Add("Origin", "http://localhost:4200");
-        client.DefaultRequestHeaders.Add("Origin", "http://localhost:4200");
         var login = await client.PostAsJsonAsync("/api/auth/login",
             new { email = "user@example.com", password = "CorrectPassword123" });
 
@@ -284,6 +283,7 @@ public class ApiIntegrationTests
             await db.SaveChangesAsync();
         }
 
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:4200");
         var login = await client.PostAsJsonAsync("/api/auth/login",
             new { email = "user@example.com", password = "CorrectPassword123" });
         var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")
