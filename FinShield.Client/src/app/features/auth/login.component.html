@@ -8,7 +8,7 @@
     </div>
 
     @if (error()) {
-      <div class="error-box">{{ error() }}</div>
+      <div class="error-box" role="alert" aria-live="assertive">{{ error() }}</div>
     }
 
     <form [formGroup]="form" (ngSubmit)="submit()">
