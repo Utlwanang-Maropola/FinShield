@@ -80,8 +80,27 @@ namespace FinShield.API.Controllers
         /// Generates a JWT token for a user.
         /// The token contains claims (user id, email, role) that the API reads
         /// on every request to know who is making the call.
-        /// Token expires after 7 days.
+        /// Access tokens expire after the configured lifetime (60 minutes by default).
         /// </summary>
+        private int GetAccessTokenLifetimeMinutes()
+        {
+            const int defaultLifetimeMinutes = 60;
+            var configuredValue = _config["Jwt:AccessTokenMinutes"];
+
+            if (string.IsNullOrWhiteSpace(configuredValue))
+                return defaultLifetimeMinutes;
+
+            if (!int.TryParse(configuredValue, out var lifetimeMinutes) ||
+                lifetimeMinutes < 5 ||
+                lifetimeMinutes > 1440)
+            {
+                throw new InvalidOperationException(
+                    "Jwt:AccessTokenMinutes must be between 5 and 1440 minutes.");
+            }
+
+            return lifetimeMinutes;
+        }
+
         private string GenerateToken(AppUser user)
         {
             // The signing key must match what is configured in Program.cs
@@ -102,7 +121,7 @@ namespace FinShield.API.Controllers
                 issuer: _config["Jwt:Issuer"],
                 audience: _config["Jwt:Audience"],
                 claims: claims,
-                expires: DateTime.UtcNow.AddDays(7),
+                expires: DateTime.UtcNow.AddMinutes(GetAccessTokenLifetimeMinutes()),
                 signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256)
             );
 
