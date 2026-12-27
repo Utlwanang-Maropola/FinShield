@@ -106,6 +106,21 @@ public sealed class FinShieldApiFactory : WebApplicationFactory<Program>
             });
 
         db.SaveChanges();
+
+        db.FraudAlerts.AddRange(
+            new FraudAlert
+            {
+                Id = 1000, UserId = 1, TransactionId = 100,
+                AlertType = "LargeTransaction", Description = "User one alert",
+                RiskScore = 85, Status = AlertStatus.Open
+            },
+            new FraudAlert
+            {
+                Id = 2000, UserId = 2, TransactionId = 200,
+                AlertType = "Velocity", Description = "User two private alert",
+                RiskScore = 70, Status = AlertStatus.Open
+            });
+        db.SaveChanges();
     }
 
     protected override void Dispose(bool disposing)
