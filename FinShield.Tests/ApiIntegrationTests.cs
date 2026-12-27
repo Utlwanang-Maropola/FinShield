@@ -98,7 +98,107 @@ public class ApiIntegrationTests
         Assert.DoesNotContain("User two transaction", body);
     }
 
-    private static string CreateToken(int userId, string email, string role)
+
+    [Fact]
+    public async Task FraudAlerts_ReturnsOnlyAuthenticatedUsersAlerts()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User"));
+
+        var response = await client.GetAsync("/api/fraud");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("User one alert", body);
+        Assert.DoesNotContain("User two private alert", body);
+        Assert.DoesNotContain("other@example.com", body);
+    }
+
+    [Fact]
+    public async Task ResolveFraudAlert_OwnAlert_UpdatesStatus()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User"));
+
+        var response = await client.PatchAsJsonAsync("/api/fraud/1000/resolve",
+            new { action = "Reviewed" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        var alert = await db.FraudAlerts.FindAsync(1000);
+        Assert.NotNull(alert);
+        Assert.Equal(FinShield.Core.Entities.AlertStatus.Reviewed, alert.Status);
+        Assert.Equal("user@example.com", alert.ResolvedBy);
+        Assert.NotNull(alert.ResolvedAt);
+    }
+
+    [Fact]
+    public async Task ResolveFraudAlert_OtherUsersAlert_ReturnsNotFoundAndPreservesIt()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User"));
+
+        var response = await client.PatchAsJsonAsync("/api/fraud/2000/resolve",
+            new { action = "Reviewed" });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        var alert = await db.FraudAlerts.FindAsync(2000);
+        Assert.NotNull(alert);
+        Assert.Equal(FinShield.Core.Entities.AlertStatus.Open, alert.Status);
+        Assert.Null(alert.ResolvedAt);
+    }
+
+    [Fact]
+    public async Task ResolveFraudAlert_InvalidAction_ReturnsBadRequestWithoutChangingAlert()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User"));
+
+        var response = await client.PatchAsJsonAsync("/api/fraud/1000/resolve",
+            new { action = "Delete" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        var alert = await db.FraudAlerts.FindAsync(1000);
+        Assert.NotNull(alert);
+        Assert.Equal(FinShield.Core.Entities.AlertStatus.Open, alert.Status);
+    }
+
+    [Fact]
+    public async Task ProtectedEndpoints_RejectInvalidSignatureAndExpiredTokens()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User", "wrong-signing-key-that-is-also-over-32-chars"));
+        var invalidSignature = await client.GetAsync("/api/transactions");
+        Assert.Equal(HttpStatusCode.Unauthorized, invalidSignature.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User", expires: DateTime.UtcNow.AddMinutes(-5)));
+        var expired = await client.GetAsync("/api/transactions");
+        Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+    }
+
+    private static string CreateToken(int userId, string email, string role, string? signingKey = null, DateTime? expires = null)
     {
         var claims = new[]
         {
@@ -109,14 +209,14 @@ public class ApiIntegrationTests
         };
 
         var credentials = new SigningCredentials(
-            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(JwtKey)),
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey ?? JwtKey)),
             SecurityAlgorithms.HmacSha256);
 
         var token = new JwtSecurityToken(
             issuer: JwtIssuer,
             audience: JwtAudience,
             claims: claims,
-            expires: DateTime.UtcNow.AddMinutes(10),
+            expires: expires ?? DateTime.UtcNow.AddMinutes(10),
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
