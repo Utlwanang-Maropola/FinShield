@@ -117,7 +117,7 @@ namespace FinShield.API.Controllers
             var alert = await _alerts.GetByIdAsync(id);
             if (alert is null) return NotFound();
 
-            if (!Enum.TryParse<AlertStatus>(req.Action, out var status))
+            if (!TryParseResolution(req.Action, out var status))
                 return BadRequest("Use 'Reviewed' or 'Dismissed'.");
 
             alert.Status = status;
@@ -127,5 +127,9 @@ namespace FinShield.API.Controllers
             await _alerts.UpdateAsync(alert);
             return NoContent();
         }
+
+        private static bool TryParseResolution(string? action, out AlertStatus status) =>
+            Enum.TryParse(action, ignoreCase: true, out status)
+            && status is AlertStatus.Reviewed or AlertStatus.Dismissed;
     }
 }
