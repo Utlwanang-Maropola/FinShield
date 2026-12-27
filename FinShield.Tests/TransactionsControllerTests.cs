@@ -85,6 +85,86 @@ public class TransactionsControllerTests
     }
 
     [Fact]
+    public async Task Update_WhenEditedTransactionBecomesSuspicious_UpdatesRiskAndCreatesAlert()
+    {
+        var repository = new FakeTransactionRepository
+        {
+            TransactionToReturn = new Transaction { Id = 99, UserId = 42, Amount = 10m }
+        };
+        var alerts = new FakeFraudAlertRepository();
+        var fraudDetection = new FakeFraudDetectionService
+        {
+            Result = new FraudCheckResult(true, 85, ["LargeTransaction: unusually large"])
+        };
+        var controller = CreateController(repository, alerts, fraudDetection);
+
+        var response = await controller.Update(99, CreateRequest());
+
+        Assert.IsType<OkObjectResult>(response.Result);
+        Assert.Equal(1, fraudDetection.CallCount);
+        Assert.True(repository.UpdatedTransaction!.IsFlagged);
+        Assert.Equal(85, repository.UpdatedTransaction.RiskScore);
+        Assert.Equal(99, alerts.AddedAlert!.TransactionId);
+        Assert.Equal(42, alerts.AddedAlert.UserId);
+        Assert.Equal(85, alerts.AddedAlert.RiskScore);
+        Assert.Equal(AlertStatus.Open, alerts.AddedAlert.Status);
+    }
+
+    [Fact]
+    public async Task Update_WhenTransactionIsNoLongerSuspicious_ClosesExistingOpenAlert()
+    {
+        var repository = new FakeTransactionRepository
+        {
+            TransactionToReturn = new Transaction { Id = 99, UserId = 42, Amount = 500m, RiskScore = 85, IsFlagged = true }
+        };
+        var existingAlert = new FraudAlert
+        {
+            Id = 7, UserId = 42, TransactionId = 99, RiskScore = 85,
+            Status = AlertStatus.Open, AlertType = "LargeTransaction"
+        };
+        var alerts = new FakeFraudAlertRepository { ExistingAlerts = [existingAlert] };
+        var controller = CreateController(repository, alerts);
+
+        var response = await controller.Update(99, CreateRequest(type: "Income"));
+
+        Assert.IsType<OkObjectResult>(response.Result);
+        Assert.False(repository.UpdatedTransaction!.IsFlagged);
+        Assert.Equal(0, repository.UpdatedTransaction.RiskScore);
+        Assert.Equal(AlertStatus.Dismissed, alerts.UpdatedAlert!.Status);
+        Assert.Equal("System (transaction updated)", alerts.UpdatedAlert.ResolvedBy);
+        Assert.NotNull(alerts.UpdatedAlert.ResolvedAt);
+    }
+
+    [Fact]
+    public async Task Update_WhenEditedTransactionBecomesSuspiciousAgain_ReopensExistingAlert()
+    {
+        var repository = new FakeTransactionRepository
+        {
+            TransactionToReturn = new Transaction { Id = 99, UserId = 42, Amount = 10m }
+        };
+        var existingAlert = new FraudAlert
+        {
+            Id = 7, UserId = 42, TransactionId = 99, RiskScore = 20,
+            Status = AlertStatus.Reviewed, ResolvedBy = "admin@example.com", ResolvedAt = DateTime.UtcNow
+        };
+        var alerts = new FakeFraudAlertRepository { ExistingAlerts = [existingAlert] };
+        var fraudDetection = new FakeFraudDetectionService
+        {
+            Result = new FraudCheckResult(true, 90, ["LargeTransaction: unusually large"])
+        };
+        var controller = CreateController(repository, alerts, fraudDetection);
+
+        var response = await controller.Update(99, CreateRequest());
+
+        Assert.IsType<OkObjectResult>(response.Result);
+        Assert.Equal(AlertStatus.Open, alerts.UpdatedAlert!.Status);
+        Assert.Null(alerts.UpdatedAlert.ResolvedAt);
+        Assert.Null(alerts.UpdatedAlert.ResolvedBy);
+        Assert.Equal(90, alerts.UpdatedAlert.RiskScore);
+        Assert.Equal("LargeTransaction", alerts.UpdatedAlert.AlertType);
+    }
+
+    [Fact]
     public async Task Update_WithInvalidTransactionType_ReturnsBadRequestWithoutUpdating()
     {
         var repository = new FakeTransactionRepository
@@ -386,9 +466,11 @@ public class TransactionsControllerTests
     private sealed class FakeFraudAlertRepository : IFraudAlertRepository
     {
         public FraudAlert? AddedAlert { get; private set; }
+        public FraudAlert? UpdatedAlert { get; private set; }
+        public List<FraudAlert> ExistingAlerts { get; set; } = [];
 
         public Task<IEnumerable<FraudAlert>> GetByUserIdAsync(int userId) =>
-            Task.FromResult<IEnumerable<FraudAlert>>([]);
+            Task.FromResult<IEnumerable<FraudAlert>>(ExistingAlerts.Where(alert => alert.UserId == userId).ToList());
 
         public Task<IEnumerable<FraudAlert>> GetAllAsync(AlertStatus? status = null) =>
             Task.FromResult<IEnumerable<FraudAlert>>([]);
@@ -398,10 +480,15 @@ public class TransactionsControllerTests
         public Task<FraudAlert> AddAsync(FraudAlert alert)
         {
             AddedAlert = alert;
+            ExistingAlerts.Add(alert);
             return Task.FromResult(alert);
         }
 
-        public Task<FraudAlert> UpdateAsync(FraudAlert alert) => Task.FromResult(alert);
+        public Task<FraudAlert> UpdateAsync(FraudAlert alert)
+        {
+            UpdatedAlert = alert;
+            return Task.FromResult(alert);
+        }
 
         public Task<int> GetOpenCountByUserIdAsync(int userId) => Task.FromResult(0);
     }
