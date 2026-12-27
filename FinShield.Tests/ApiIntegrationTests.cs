@@ -405,6 +405,85 @@ public class ApiIntegrationTests
     }
 
     [Fact]
+    public async Task Refresh_ExpiredToken_ReturnsUnauthorizedAndRevokesToken()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false });
+        factory.ResetAndSeedDatabase();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var user = await db.Users.FindAsync(1);
+            Assert.NotNull(user);
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword("CorrectPassword123");
+            await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:4200");
+        var login = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "user@example.com", password = "CorrectPassword123" });
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")
+            .Where(value => value.StartsWith("fs_refresh=", StringComparison.Ordinal))).Split(';')[0];
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var storedToken = await db.RefreshTokens.SingleAsync();
+            storedToken.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+            await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        var response = await client.PostAsJsonAsync("/api/auth/refresh", new { });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        using var verifyScope = factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        Assert.NotNull((await verifyDb.RefreshTokens.SingleAsync()).RevokedAt);
+    }
+
+    [Fact]
+    public async Task Refresh_SuspendedAccount_ReturnsUnauthorizedAndRevokesToken()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false });
+        factory.ResetAndSeedDatabase();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var user = await db.Users.FindAsync(1);
+            Assert.NotNull(user);
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword("CorrectPassword123");
+            await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:4200");
+        var login = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "user@example.com", password = "CorrectPassword123" });
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")
+            .Where(value => value.StartsWith("fs_refresh=", StringComparison.Ordinal))).Split(';')[0];
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var user = await db.Users.FindAsync(1);
+            Assert.NotNull(user);
+            user.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        var response = await client.PostAsJsonAsync("/api/auth/refresh", new { });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        using var verifyScope = factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        Assert.NotNull((await verifyDb.RefreshTokens.SingleAsync()).RevokedAt);
+    }
+
+    [Fact]
     public async Task SuspendedUser_CannotLogIn()
     {
         using var factory = new FinShieldApiFactory();
