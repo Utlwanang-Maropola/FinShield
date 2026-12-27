@@ -86,6 +86,7 @@ public class AuthControllerTests
         Assert.Equal("test@example.com", response.Email);
         Assert.Equal("42", token.Claims.Single(c => c.Type == ClaimTypes.NameIdentifier).Value);
         Assert.Equal("User", token.Claims.Single(c => c.Type == ClaimTypes.Role).Value);
+        Assert.InRange(token.ValidTo, DateTime.UtcNow.AddMinutes(59), DateTime.UtcNow.AddMinutes(61));
     }
 
     [Fact]
