@@ -23,6 +23,7 @@ public sealed class FinShieldApiFactory : WebApplicationFactory<Program>
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["ConnectionStrings:DefaultConnection"] = "Server=(localdb)\\MSSQLLocalDB;Database=FinShieldTests;Trusted_Connection=True;",
                 ["Jwt:Key"] = "integration-test-signing-key-at-least-32-characters",
                 ["Jwt:Issuer"] = "FinShield.IntegrationTests",
                 ["Jwt:Audience"] = "FinShield.IntegrationTests"
