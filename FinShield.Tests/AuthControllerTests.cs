@@ -96,6 +96,30 @@ public class AuthControllerTests
     }
 
     [Fact]
+    public async Task Login_SetsRefreshCookieWithSecureAttributes()
+    {
+        var users = new FakeUserRepository();
+        users.Users.Add(new AppUser
+        {
+            Id = 7,
+            Email = "cookie@example.com",
+            FirstName = "Cookie",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("StrongPass123"),
+            IsActive = true
+        });
+        var controller = CreateController(users);
+
+        await controller.Login(new LoginRequest("cookie@example.com", "StrongPass123"));
+
+        var setCookie = Assert.Single(controller.Response.Headers.SetCookie);
+        Assert.Contains("httponly", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("secure", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=lax", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("path=/api/auth", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("expires=", setCookie, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Login_WhenUserDoesNotExist_ReturnsUnauthorized()
     {
         var controller = CreateController(new FakeUserRepository());
