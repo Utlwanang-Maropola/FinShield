@@ -224,6 +224,84 @@ public class ApiIntegrationTests
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
     }
 
+
+    [Fact]
+    public async Task Login_Refresh_RotatesRefreshCookieAndReturnsNewAccessToken()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var user = await db.Users.FindAsync(1);
+            Assert.NotNull(user);
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword("CorrectPassword123");
+            await db.SaveChangesAsync();
+        }
+
+        var login = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "user@example.com", password = "CorrectPassword123" });
+
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Contains(login.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith("fs_refresh=", StringComparison.Ordinal));
+        var firstCookie = Assert.Single(login.Headers.GetValues("Set-Cookie")
+            .Where(value => value.StartsWith("fs_refresh=", StringComparison.Ordinal)));
+        var firstToken = firstCookie.Split(';')[0];
+
+        client.DefaultRequestHeaders.Add("Cookie", firstToken);
+        var refresh = await client.PostAsJsonAsync("/api/auth/refresh", new { });
+        client.DefaultRequestHeaders.Remove("Cookie");
+
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+        var secondCookie = Assert.Single(refresh.Headers.GetValues("Set-Cookie")
+            .Where(value => value.StartsWith("fs_refresh=", StringComparison.Ordinal)));
+        Assert.NotEqual(firstToken, secondCookie.Split(';')[0]);
+
+        using var verifyScope = factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        Assert.Equal(2, await verifyDb.RefreshTokens.CountAsync());
+        Assert.NotNull(await verifyDb.RefreshTokens.SingleAsync(token => token.RevokedAt != null));
+    }
+
+    [Fact]
+    public async Task Refresh_ReusedRotatedToken_RevokesAllActiveSessions()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var user = await db.Users.FindAsync(1);
+            Assert.NotNull(user);
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword("CorrectPassword123");
+            await db.SaveChangesAsync();
+        }
+
+        var login = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "user@example.com", password = "CorrectPassword123" });
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")
+            .Where(value => value.StartsWith("fs_refresh=", StringComparison.Ordinal))).Split(';')[0];
+
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        var firstRefresh = await client.PostAsJsonAsync("/api/auth/refresh", new { });
+        Assert.Equal(HttpStatusCode.OK, firstRefresh.StatusCode);
+
+        // Replay the original refresh token after it has been rotated.
+        var replay = await client.PostAsJsonAsync("/api/auth/refresh", new { });
+        client.DefaultRequestHeaders.Remove("Cookie");
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+
+        using var verifyScope = factory.Services.CreateScope();
+        var dbVerify = verifyScope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        Assert.All(await dbVerify.RefreshTokens.Where(token => token.UserId == 1).ToListAsync(),
+            token => Assert.NotNull(token.RevokedAt));
+    }
+
     [Fact]
     public async Task SuspendedUser_CannotLogIn()
     {
