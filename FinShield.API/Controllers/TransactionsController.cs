@@ -125,7 +125,51 @@ namespace FinShield.API.Controllers
             transaction.Location = req.Location;
             transaction.Date = req.Date;
 
-            return Ok(Map(await _repo.UpdateAsync(transaction)));
+            // Re-run fraud detection because an edit can materially change the risk profile.
+            var fraudResult = await _fraudDetection.AnalyzeTransactionAsync(transaction);
+            transaction.RiskScore = fraudResult.IsSuspicious ? fraudResult.RiskScore : 0;
+            transaction.IsFlagged = fraudResult.IsSuspicious;
+
+            var updatedTransaction = await _repo.UpdateAsync(transaction);
+            var existingAlert = (await _fraudAlerts.GetByUserIdAsync(UserId))
+                .FirstOrDefault(alert => alert.TransactionId == transaction.Id);
+
+            if (fraudResult.IsSuspicious)
+            {
+                if (existingAlert is null)
+                {
+                    await _fraudAlerts.AddAsync(new FraudAlert
+                    {
+                        UserId = UserId,
+                        TransactionId = transaction.Id,
+                        AlertType = string.Join(", ", fraudResult.TriggeredRules.Select(rule => rule.Split(':')[0])),
+                        Description = string.Join(" | ", fraudResult.TriggeredRules),
+                        RiskScore = fraudResult.RiskScore
+                    });
+                }
+                else
+                {
+                    // A newly suspicious edit is a new risk state, so reopen a previously resolved alert.
+                    existingAlert.AlertType = string.Join(", ", fraudResult.TriggeredRules.Select(rule => rule.Split(':')[0]));
+                    existingAlert.Description = string.Join(" | ", fraudResult.TriggeredRules);
+                    existingAlert.RiskScore = fraudResult.RiskScore;
+                    existingAlert.Status = AlertStatus.Open;
+                    existingAlert.ResolvedAt = null;
+                    existingAlert.ResolvedBy = null;
+                    await _fraudAlerts.UpdateAsync(existingAlert);
+                }
+            }
+            else if (existingAlert is { Status: AlertStatus.Open })
+            {
+                // Close stale alerts when an edit means the transaction is no longer suspicious.
+                existingAlert.Status = AlertStatus.Dismissed;
+                existingAlert.ResolvedAt = DateTime.UtcNow;
+                existingAlert.ResolvedBy = "System (transaction updated)";
+                existingAlert.Description = "Transaction updated; it no longer meets the fraud detection threshold.";
+                await _fraudAlerts.UpdateAsync(existingAlert);
+            }
+
+            return Ok(Map(updatedTransaction));
         }
 
         /// <summary>
