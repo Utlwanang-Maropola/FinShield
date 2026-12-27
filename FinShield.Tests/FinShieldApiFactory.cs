@@ -19,16 +19,14 @@ public sealed class FinShieldApiFactory : WebApplicationFactory<Program>
     {
         _connection.Open();
 
-        builder.ConfigureAppConfiguration((_, configuration) =>
-        {
-            configuration.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:DefaultConnection"] = "Server=(localdb)\\MSSQLLocalDB;Database=FinShieldTests;Trusted_Connection=True;",
-                ["Jwt:Key"] = "integration-test-signing-key-at-least-32-characters",
-                ["Jwt:Issuer"] = "FinShield.IntegrationTests",
-                ["Jwt:Audience"] = "FinShield.IntegrationTests"
-            });
-        });
+        // Minimal hosting evaluates Program.cs before ConfigureWebHost callbacks run.
+        // Set test-only environment configuration before the test host is created.
+        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection",
+            "Server=(localdb)\\MSSQLLocalDB;Database=FinShieldTests;Trusted_Connection=True;");
+        Environment.SetEnvironmentVariable("Jwt__Key",
+            "integration-test-signing-key-at-least-32-characters");
+        Environment.SetEnvironmentVariable("Jwt__Issuer", "FinShield.IntegrationTests");
+        Environment.SetEnvironmentVariable("Jwt__Audience", "FinShield.IntegrationTests");
 
         builder.ConfigureServices(services =>
         {
