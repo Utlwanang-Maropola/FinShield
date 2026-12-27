@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
+using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
@@ -126,7 +128,7 @@ public class ApiIntegrationTests
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User"));
 
-        var response = await client.PatchAsJsonAsync("/api/fraud/1000/resolve",
+        var response = await PatchJsonAsync(client, "/api/fraud/1000/resolve",
             new { action = "Reviewed" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -196,6 +198,16 @@ public class ApiIntegrationTests
             new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User", expires: DateTime.UtcNow.AddMinutes(-5)));
         var expired = await client.GetAsync("/api/transactions");
         Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+    }
+
+
+    private static Task<HttpResponseMessage> PatchJsonAsync(HttpClient client, string uri, object body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Patch, uri)
+        {
+            Content = JsonContent.Create(body)
+        };
+        return client.SendAsync(request);
     }
 
     private static string CreateToken(int userId, string email, string role, string? signingKey = null, DateTime? expires = null)
