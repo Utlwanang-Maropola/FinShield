@@ -12,14 +12,6 @@ namespace FinShield.Core.Interfaces
         Task<bool> ExistsAsync(string email);
     }
 
-    public interface IRefreshTokenRepository
-    {
-        Task<RefreshToken?> GetByTokenHashAsync(string tokenHash);
-        Task<RefreshToken> AddAsync(RefreshToken refreshToken);
-        Task<RefreshToken> UpdateAsync(RefreshToken refreshToken);
-        Task RevokeAllActiveAsync(int userId, DateTime revokedAt);
-    }
-
     public interface ITransactionRepository
     {
         Task<IEnumerable<Transaction>> GetByUserIdAsync(int userId, int? month = null, int? year = null);
