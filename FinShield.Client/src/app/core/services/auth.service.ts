@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { Observable, tap } from 'rxjs';
+import { finalize, Observable, shareReplay, tap } from 'rxjs';
 import { AuthResponse } from '../models/models';
 import { environment } from '../../../environments/environment';
 
@@ -13,6 +13,7 @@ export class AuthService {
   private readonly USER_KEY = 'fs_user';
 
   currentUser = signal<CurrentUser | null>(this.loadUser());
+  private refreshInFlight: Observable<AuthResponse> | null = null;
 
   constructor(private http: HttpClient, private router: Router) {}
 
@@ -29,9 +30,17 @@ export class AuthService {
   }
 
   refreshSession(): Observable<AuthResponse> {
-    return this.http
-      .post<AuthResponse>(`${environment.apiUrl}/auth/refresh`, {}, { withCredentials: true })
-      .pipe(tap(res => this.setSession(res)));
+    if (!this.refreshInFlight) {
+      this.refreshInFlight = this.http
+        .post<AuthResponse>(`${environment.apiUrl}/auth/refresh`, {}, { withCredentials: true })
+        .pipe(
+          tap(res => this.setSession(res)),
+          finalize(() => this.refreshInFlight = null),
+          shareReplay({ bufferSize: 1, refCount: false })
+        );
+    }
+
+    return this.refreshInFlight;
   }
 
   logout() {
