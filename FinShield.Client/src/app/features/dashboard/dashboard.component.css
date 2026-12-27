@@ -84,3 +84,16 @@ h2 { margin: 0 0 16px; font-size: 17px; font-weight: 600; }
 @media (max-width: 768px) {
   .bottom-grid { grid-template-columns: 1fr; }
 }
+
+
+@media (max-width: 480px) {
+  .page { padding: 20px 12px; }
+  .stat-grid { grid-template-columns: 1fr; }
+  .trend-header, .trend-row {
+    grid-template-columns: minmax(90px, 1.5fr) repeat(3, minmax(65px, 1fr));
+    gap: 6px;
+    font-size: 11px;
+  }
+  .trend-row { font-size: 12px; }
+  .stat-value { font-size: 22px; }
+}
