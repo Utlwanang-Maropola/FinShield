@@ -203,6 +203,26 @@ public class ApiIntegrationTests
 
 
 
+
+    [Fact]
+    public async Task Login_ExceedingRateLimit_ReturnsTooManyRequests()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var allowed = await client.PostAsJsonAsync("/api/auth/login",
+                new { email = "missing@example.com", password = "WrongPassword123" });
+            Assert.Equal(HttpStatusCode.Unauthorized, allowed.StatusCode);
+        }
+
+        var limited = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "missing@example.com", password = "WrongPassword123" });
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+    }
+
     [Fact]
     public async Task SuspendedUser_CannotLogIn()
     {
