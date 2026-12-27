@@ -201,6 +201,110 @@ public class ApiIntegrationTests
     }
 
 
+
+    [Fact]
+    public async Task SuspendedUser_CannotLogIn()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            var user = await db.Users.FindAsync(1);
+            Assert.NotNull(user);
+            user.IsActive = false;
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword("CorrectPassword123");
+            await db.SaveChangesAsync();
+        }
+
+        var response = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "user@example.com", password = "CorrectPassword123" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_CanResolveAnotherUsersFraudAlert()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateToken(3, "admin@example.com", "Admin"));
+
+        var response = await PatchJsonAsync(client, "/api/admin/alerts/2000/resolve",
+            new { action = "Dismissed" });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        var alert = await db.FraudAlerts.FindAsync(2000);
+        Assert.NotNull(alert);
+        Assert.Equal(FinShield.Core.Entities.AlertStatus.Dismissed, alert.Status);
+        Assert.Equal("admin@example.com", alert.ResolvedBy);
+    }
+
+    [Fact]
+    public async Task CreateTransaction_IgnoresUserIdSuppliedInRequest()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User"));
+
+        var response = await client.PostAsJsonAsync("/api/transactions", new
+        {
+            userId = 2,
+            amount = 45.50m,
+            type = "Expense",
+            category = "Food",
+            description = "Ownership boundary test",
+            date = new DateTime(2026, 12, 10)
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+        var created = await db.Transactions.SingleAsync(t => t.Description == "Ownership boundary test");
+        Assert.Equal(1, created.UserId);
+    }
+
+    [Fact]
+    public async Task Insights_ReturnsOnlyAuthenticatedUsersInsights()
+    {
+        using var factory = new FinShieldApiFactory();
+        using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FinShield.Infrastructure.Data.FinShieldDbContext>();
+            db.Insights.AddRange(
+                new FinShield.Core.Entities.Insight
+                {
+                    Id = 3001, UserId = 1, Type = FinShield.Core.Entities.InsightType.TopCategory,
+                    Title = "User one insight", Message = "Private insight one", Month = 12, Year = 2026
+                },
+                new FinShield.Core.Entities.Insight
+                {
+                    Id = 3002, UserId = 2, Type = FinShield.Core.Entities.InsightType.TopCategory,
+                    Title = "User two insight", Message = "Private insight two", Month = 12, Year = 2026
+                });
+            await db.SaveChangesAsync();
+        }
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", CreateToken(1, "user@example.com", "User"));
+
+        var response = await client.GetAsync("/api/insights?month=12&year=2026");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("User one insight", body);
+        Assert.DoesNotContain("User two insight", body);
+    }
+
     private static Task<HttpResponseMessage> PatchJsonAsync(HttpClient client, string uri, object body)
     {
         var request = new HttpRequestMessage(HttpMethod.Patch, uri)
