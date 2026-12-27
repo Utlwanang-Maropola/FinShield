@@ -209,6 +209,7 @@ public class ApiIntegrationTests
     {
         using var factory = new FinShieldApiFactory();
         using var client = factory.CreateClient();
+        factory.ResetAndSeedDatabase();
 
         for (var attempt = 0; attempt < 5; attempt++)
         {
