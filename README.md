@@ -30,7 +30,8 @@ FinShield simulates a lightweight banking analytics platform where users can man
 
 ### User Features
 - **Authentication** — Register/login with JWT auth; roles: `User`, `Admin`
-- **Transaction Management** — Add, edit, delete transactions; CSV bulk import
+- **Transaction Management** — Add, edit, delete transactions; CSV bulk import with quoted-field support and a 5 MB upload limit
+- **Risk recalculation** — Re-run fraud analysis when a transaction is edited and synchronise its associated alert
 - **Spending Analytics Dashboard** — Monthly trends, category breakdown, savings rate
 - **Fraud & Anomaly Alerts** — Suspicious transaction flagging
 - **Financial Insights** — Rule-based spending analysis
@@ -60,10 +61,7 @@ Each rule contributes to a composite risk score (0–100). A score of 40 or high
 
 ## Automated Testing
 
-The backend test project is `FinShield.Tests` and uses **xUnit**. Current unit tests cover:
-- Income transactions bypass fraud analysis and do not query transaction history.
-- Expenses with no historical baseline return a zero risk score.
-- Large statistical outliers trigger the large-transaction and Z-score rules and cross the suspicious threshold.
+The `FinShield.Tests` project uses **xUnit** and includes unit and API integration coverage. Tests cover fraud detection rules, transaction and alert workflows, authentication and user data isolation, controller behaviour, and CSV import validation. Transaction-edit tests verify that risk scores and alerts are recalculated, created, closed, or reopened as appropriate.
 
 Run the test suite locally:
 
@@ -73,7 +71,12 @@ dotnet test FinShield.slnx --configuration Release
 
 ## Continuous Integration
 
-The GitHub Actions workflow at `.github/workflows/ci.yml` runs on pushes and pull requests targeting `main`. It restores dependencies, builds the .NET 10 solution in Release mode, and runs the automated tests.
+The GitHub Actions workflow at `.github/workflows/ci.yml` runs on pushes and pull requests targeting `main`. It has separate backend and frontend jobs:
+
+- **Backend:** restores and builds the .NET 10 solution, runs automated tests, collects Cobertura code coverage, and uploads the coverage report as a workflow artifact.
+- **Frontend:** installs the locked npm dependencies and builds the Angular application.
+
+The latest verified run is available in [GitHub Actions](https://github.com/Utlwanang-Maropola/FinShield/actions).
 
 ---
 
@@ -85,8 +88,7 @@ FinShield/
 ├── FinShield.API/
 ├── FinShield.Core/
 ├── FinShield.Infrastructure/
-├── FinShield.Tests/
-│   └── FraudDetectionServiceTests.cs
+├── FinShield.Tests/                  # Unit and API integration tests
 ├── FinShield.Client/
 ├── FinShield.slnx
 └── README.md
@@ -109,7 +111,7 @@ The API reads its database connection string and JWT settings from configuration
 Set these environment variables before running the API:
 
 - `ConnectionStrings__DefaultConnection` — SQL Server connection string.
-- `Jwt__Key` — securely generated signing key of at least 32 characters.
+- `Jwt__Key` — securely generated signing key of at least 32 bytes.
 - `Jwt__Issuer` — `finshield-api`.
 - `Jwt__Audience` — `finshield-client`.
 
@@ -132,7 +134,7 @@ Apply the existing EF Core migrations to your configured SQL Server database bef
 
 ```bash
 cd FinShield.Client
-npm install
+npm ci
 ng serve --proxy-config proxy.conf.json
 # App → http://localhost:4200
 ```
