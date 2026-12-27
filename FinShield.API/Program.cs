@@ -147,7 +147,8 @@ builder.Services.AddCors(opt =>
     opt.AddPolicy("Frontend", p =>
         p.WithOrigins(allowedOrigins)
          .AllowAnyMethod()
-         .AllowAnyHeader()));
+         .AllowAnyHeader()
+         .AllowCredentials()));
 
 // --- OpenAPI ---
 // Built-in .NET 10 OpenAPI support - replaces Swashbuckle
