@@ -4,6 +4,7 @@ using FinShield.Core.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Globalization;
+using Microsoft.VisualBasic.FileIO;
 using System.Security.Claims;
 
 namespace FinShield.API.Controllers
@@ -151,27 +152,52 @@ namespace FinShield.API.Controllers
         /// Fraud detection runs on each imported transaction automatically.
         /// </summary>
         [HttpPost("import/csv")]
+        [RequestSizeLimit(5 * 1024 * 1024)]
         public async Task<ActionResult<CsvImportResult>> ImportCsv(IFormFile file)
         {
+            const long maxFileSize = 5 * 1024 * 1024;
+
             if (file is null || file.Length == 0)
                 return BadRequest("No file uploaded.");
+
+            if (file.Length > maxFileSize)
+                return BadRequest("The CSV file must be 5 MB or smaller.");
 
             var imported = 0;
             var skipped = 0;
             var errors = new List<string>();
 
-            using var reader = new StreamReader(file.OpenReadStream());
-
-            // Skip the header row
-            await reader.ReadLineAsync();
-
-            var line = string.Empty;
-            var lineNumber = 1;
-
-            while ((line = await reader.ReadLineAsync()) is not null)
+            using var parser = new TextFieldParser(file.OpenReadStream())
             {
-                lineNumber++;
-                var cols = line.Split(',');
+                TextFieldType = FieldType.Delimited,
+                HasFieldsEnclosedInQuotes = true,
+                TrimWhiteSpace = false
+            };
+            parser.SetDelimiters(",");
+
+            // Skip the header row and reject files without a usable header.
+            var header = parser.ReadFields();
+            if (header is null || header.Length < 4)
+                return BadRequest("The CSV header must contain at least Date, Amount, Type and Category.");
+
+            while (!parser.EndOfData)
+            {
+                string[]? cols;
+                try
+                {
+                    cols = parser.ReadFields();
+                }
+                catch (MalformedLineException ex)
+                {
+                    errors.Add($"Line {ex.LineNumber}: invalid CSV formatting");
+                    skipped++;
+                    continue;
+                }
+
+                if (cols is null)
+                    continue;
+
+                var lineNumber = Math.Max(2, (int)parser.LineNumber - 1);
 
                 if (cols.Length < 4)
                 {
@@ -182,49 +208,35 @@ namespace FinShield.API.Controllers
 
                 try
                 {
-                    // Parse and validate each column
                     if (!DateTime.TryParseExact(cols[0].Trim(), "yyyy-MM-dd",
                         CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
                         throw new FormatException("Date must be yyyy-MM-dd");
 
-                    if (!decimal.TryParse(cols[1].Trim(), out var amount) || amount <= 0)
+                    if (!decimal.TryParse(cols[1].Trim(), NumberStyles.Number,
+                        CultureInfo.InvariantCulture, out var amount) || amount <= 0)
                         throw new FormatException("Amount must be a positive number");
 
-                    if (!Enum.TryParse<TransactionType>(cols[2].Trim(), out var type))
+                    var typeValue = cols[2].Trim();
+                    if (string.Equals(typeValue, nameof(TransactionType.Income), StringComparison.OrdinalIgnoreCase))
+                    {
+                        var type = TransactionType.Income;
+                        var transaction = await ImportTransactionAsync(cols, date, amount, type);
+                        await AnalyzeImportedTransactionAsync(transaction);
+                    }
+                    else if (string.Equals(typeValue, nameof(TransactionType.Expense), StringComparison.OrdinalIgnoreCase))
+                    {
+                        var type = TransactionType.Expense;
+                        var transaction = await ImportTransactionAsync(cols, date, amount, type);
+                        await AnalyzeImportedTransactionAsync(transaction);
+                    }
+                    else
+                    {
                         throw new FormatException("Type must be 'Income' or 'Expense'");
-
-                    var transaction = await _repo.AddAsync(new Transaction
-                    {
-                        UserId = UserId,
-                        Date = date,
-                        Amount = amount,
-                        Type = type,
-                        Category = cols[3].Trim(),
-                        Description = cols.Length > 4 ? cols[4].Trim() : string.Empty,
-                        MerchantName = cols.Length > 5 ? cols[5].Trim() : null
-                    });
-
-                    // Run fraud detection on imported transactions too
-                    var result = await _fraudDetection.AnalyzeTransactionAsync(transaction);
-                    if (result.IsSuspicious)
-                    {
-                        transaction.RiskScore = result.RiskScore;
-                        transaction.IsFlagged = true;
-                        await _repo.UpdateAsync(transaction);
-
-                        await _fraudAlerts.AddAsync(new FraudAlert
-                        {
-                            UserId = UserId,
-                            TransactionId = transaction.Id,
-                            AlertType = string.Join(", ", result.TriggeredRules.Select(r => r.Split(':')[0])),
-                            Description = string.Join(" | ", result.TriggeredRules),
-                            RiskScore = result.RiskScore
-                        });
                     }
 
                     imported++;
                 }
-                catch (Exception ex)
+                catch (FormatException ex)
                 {
                     errors.Add($"Line {lineNumber}: {ex.Message}");
                     skipped++;
@@ -232,6 +244,41 @@ namespace FinShield.API.Controllers
             }
 
             return Ok(new CsvImportResult(imported, skipped, errors));
+        }
+
+        private async Task<Transaction> ImportTransactionAsync(
+            string[] cols, DateTime date, decimal amount, TransactionType type)
+        {
+            return await _repo.AddAsync(new Transaction
+            {
+                UserId = UserId,
+                Date = date,
+                Amount = amount,
+                Type = type,
+                Category = cols[3].Trim(),
+                Description = cols.Length > 4 ? cols[4].Trim() : string.Empty,
+                MerchantName = cols.Length > 5 ? cols[5].Trim() : null
+            });
+        }
+
+        private async Task AnalyzeImportedTransactionAsync(Transaction transaction)
+        {
+            var result = await _fraudDetection.AnalyzeTransactionAsync(transaction);
+            if (!result.IsSuspicious)
+                return;
+
+            transaction.RiskScore = result.RiskScore;
+            transaction.IsFlagged = true;
+            await _repo.UpdateAsync(transaction);
+
+            await _fraudAlerts.AddAsync(new FraudAlert
+            {
+                UserId = UserId,
+                TransactionId = transaction.Id,
+                AlertType = string.Join(", ", result.TriggeredRules.Select(r => r.Split(':')[0])),
+                Description = string.Join(" | ", result.TriggeredRules),
+                RiskScore = result.RiskScore
+            });
         }
 
         // Maps a Transaction entity to a TransactionResponse DTO
