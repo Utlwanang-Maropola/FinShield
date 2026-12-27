@@ -5,16 +5,15 @@ import { tap } from 'rxjs/operators';
 import { AuthResponse } from '../models/models';
 import { environment } from '../../../environments/environment';
 
+type CurrentUser = { email: string; firstName: string; role: string };
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly TOKEN_KEY = 'fs_token';
   private readonly USER_KEY = 'fs_user';
 
-  // Signal that holds the current logged in user
-  // Components can subscribe to this to react when the user logs in or out
-  currentUser = signal<{ email: string; firstName: string; role: string } | null>(
-    this.loadUser()
-  );
+  // Signal that holds the current logged in user.
+  currentUser = signal<CurrentUser | null>(this.loadUser());
 
   constructor(private http: HttpClient, private router: Router) {}
 
@@ -41,18 +40,47 @@ export class AuthService {
   isAuthenticated = () => !!this.getToken();
   isAdmin = () => this.currentUser()?.role === 'Admin';
 
-  // Saves the token and user info to localStorage
-  // so the user stays logged in after a page refresh
+  // Saves the token and user info so the user stays logged in after refresh.
   private setSession(res: AuthResponse) {
     localStorage.setItem(this.TOKEN_KEY, res.token);
-    const user = { email: res.email, firstName: res.firstName, role: res.role };
+    const user: CurrentUser = {
+      email: res.email,
+      firstName: res.firstName,
+      role: res.role
+    };
     localStorage.setItem(this.USER_KEY, JSON.stringify(user));
     this.currentUser.set(user);
   }
 
-  // Loads the user from localStorage on app startup
-  private loadUser() {
-    const stored = localStorage.getItem(this.USER_KEY);
-    return stored ? JSON.parse(stored) : null;
+  // Treat malformed or unexpected persisted data as a signed-out session.
+  private loadUser(): CurrentUser | null {
+    try {
+      const stored = localStorage.getItem(this.USER_KEY);
+      if (!stored) return null;
+
+      const user: unknown = JSON.parse(stored);
+      if (
+        typeof user !== 'object' ||
+        user === null ||
+        !('email' in user) ||
+        !('firstName' in user) ||
+        !('role' in user) ||
+        typeof user.email !== 'string' ||
+        typeof user.firstName !== 'string' ||
+        typeof user.role !== 'string'
+      ) {
+        throw new Error('Stored user session has an invalid shape.');
+      }
+
+      return {
+        email: user.email,
+        firstName: user.firstName,
+        role: user.role
+      };
+    } catch {
+      localStorage.removeItem(this.USER_KEY);
+      localStorage.removeItem(this.TOKEN_KEY);
+      return null;
+    }
   }
 }
